@@ -274,13 +274,13 @@ export default function TermsOfServicePage() {
               <li className="flex items-start gap-2.5">
                 <span className="text-[#00A8EC] font-bold mt-0.5">•</span>
                 <p>
-                  <strong className="text-slate-900">Pencairan Instan:</strong> Diproses dalam waktu 1-15 menit. Penarikan ke <strong>Bank Jago</strong> gratis 3x setiap bulan (kemudian Rp 2.000/transaksi). Penarikan ke bank lain dan e-wallet dikenakan biaya administrasi jaringan sebesar Rp 2.000 per transaksi.
+                  <strong className="text-slate-900">Pencairan Instan:</strong> Tersedia setiap hari kerja (Senin–Jumat, pukul 09.00–20.00 WIB) dan diproses dalam waktu 1-15 menit. Penarikan ke <strong>Bank Jago</strong> gratis 3x setiap bulan (kemudian Rp 2.000/transaksi). Penarikan ke bank lain dan e-wallet dikenakan biaya administrasi jaringan sebesar Rp 2.000 per transaksi.
                 </p>
               </li>
               <li className="flex items-start gap-2.5">
                 <span className="text-[#00A8EC] font-bold mt-0.5">•</span>
                 <p>
-                  <strong className="text-slate-900">Penarikan Terjadwal:</strong> Diproses secara otomatis setiap hari Jumat/Sabtu bebas biaya admin (Rp 0) ke rekening bank terdaftar di seluruh Indonesia.
+                  <strong className="text-slate-900">Penarikan Terjadwal:</strong> Pengajuan dibuka setiap hari Jumat (09.00–20.00 WIB) dan diproses pada hari Sabtu bebas biaya admin (Rp 0) ke rekening bank terdaftar di seluruh Indonesia.
                 </p>
               </li>
               <li className="flex items-start gap-2.5">

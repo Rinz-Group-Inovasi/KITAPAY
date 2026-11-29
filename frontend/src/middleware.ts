@@ -25,8 +25,7 @@ export async function middleware(request: NextRequest) {
   if (isLocalhost && (hostname.startsWith('login.') || hostname.startsWith('app.'))) {
     const newUrl = new URL(request.url);
     newUrl.host = hostHeader.replace('login.', '').replace('app.', '');
-    // If it was the root of login subdomain, it should map to /login on main domain
-    if (path === '/' && hostname.startsWith('login.') && !url.searchParams.has('code')) {
+    if (hostname.startsWith('login.') && path === '/') {
       newUrl.pathname = '/login';
     }
     return NextResponse.redirect(newUrl);

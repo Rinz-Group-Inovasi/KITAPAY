@@ -29,8 +29,17 @@ import {
   UploadSimple,
   WarningCircle,
   ShieldCheck,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Eye,
+  Receipt,
+  Printer,
+  Check,
+  ArrowLeft,
+  CaretDown,
+  UserCircle,
+  Phone
 } from '@phosphor-icons/react';
+import { Listbox, Transition } from '@headlessui/react';
 import { QRCodeSVG } from 'qrcode.react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -83,10 +92,11 @@ export interface BotOrder {
     subtotal: number;
   }>;
   total_amount: number;
-  status: 'UNPAID' | 'PAID' | 'SHIPPED' | 'COMPLETED' | 'CANCELLED';
+  status: 'UNPAID' | 'PAID' | 'SHIPPED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
   payment_method: string;
   digital_delivered?: boolean;
   created_at: string;
+  kitapay_transaction_id?: string | null;
 }
 
 export interface BotGroup {
@@ -98,6 +108,42 @@ export interface BotGroup {
   creationTime?: string | null;
 }
 
+export interface BotAdmin {
+  id: string;
+  merchant_id?: string;
+  name: string;
+  phone: string;
+  role: 'sales' | 'service' | 'support' | 'general';
+  role_label: string;
+  description?: string;
+  is_active: boolean;
+  auto_notify?: boolean;
+  created_at?: string;
+}
+
+export interface BotLiveSession {
+  id: string;
+  merchantId: string;
+  customerPhone: string;
+  customerName: string;
+  adminPhone: string;
+  adminName: string;
+  adminRole: string;
+  adminRoleLabel: string;
+  reason: string;
+  status: 'ACTIVE' | 'CLOSED';
+  startedAt: string;
+  lastActivityAt: string;
+  messageCount: number;
+}
+
+export const ROLE_OPTIONS = [
+  { id: 'sales', name: 'CS Penjualan & Produk', desc: 'Menangani rekomendasi produk, stok & pemesanan baru' },
+  { id: 'service', name: 'Tim Desain & Jasa', desc: 'Menangani konsultasi materi, brief desain, revisi & jasa' },
+  { id: 'support', name: 'Bantuan & Komplain', desc: 'Menangani kendala pembayaran, akun/lisensi & komplain' },
+  { id: 'general', name: 'Admin Umum / Kasir', desc: 'Menangani seluruh pertanyaan umum toko & backup CS' },
+];
+
 export default function KitaOrderPage() {
   const { user } = useAuth();
   const toast = useToast();
@@ -107,11 +153,39 @@ export default function KitaOrderPage() {
   const merchantId = user?.id || '1a191778-415b-41e8-a532-b71ba0ce909b';
 
   // Navigation tab
-  const [activeTab, setActiveTab] = useState<'katalog' | 'promosi' | 'koneksi' | 'pesanan'>('katalog');
+  const [activeTab, setActiveTab] = useState<'katalog' | 'promosi' | 'admins' | 'koneksi' | 'pesanan'>('katalog');
 
   // Loading states
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Multi-Admin State
+  const [admins, setAdmins] = useState<BotAdmin[]>([]);
+  const [loadingAdmins, setLoadingAdmins] = useState(false);
+  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [editingAdmin, setEditingAdmin] = useState<BotAdmin | null>(null);
+  const [adminForm, setAdminForm] = useState<{
+    name: string;
+    phone: string;
+    role: 'sales' | 'service' | 'support' | 'general';
+    description: string;
+    is_active: boolean;
+    auto_notify: boolean;
+  }>({
+    name: '',
+    phone: '',
+    role: 'sales',
+    description: '',
+    is_active: true,
+    auto_notify: true,
+  });
+  const [isSubmittingAdmin, setIsSubmittingAdmin] = useState(false);
+  const [searchAdmin, setSearchAdmin] = useState('');
+  const [filterAdminRole, setFilterAdminRole] = useState<'all' | 'sales' | 'service' | 'support' | 'general'>('all');
+
+  // Live Chat Sessions State (Proxy Relay Dua Arah)
+  const [liveSessions, setLiveSessions] = useState<BotLiveSession[]>([]);
+  const [closingSessionId, setClosingSessionId] = useState<string | null>(null);
 
   // Promo & Broadcast State (Uploaded Poster via Cloudinary & Custom Caption)
   const [posterUrl, setPosterUrl] = useState<string>('');
@@ -167,7 +241,24 @@ export default function KitaOrderPage() {
   // Orders State
   const [orders, setOrders] = useState<BotOrder[]>([]);
   const [searchOrder, setSearchOrder] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'PAID' | 'UNPAID'>('all');
+  const [orderFilter, setOrderFilter] = useState<'active' | 'all' | 'PAID' | 'UNPAID' | 'EXPIRED'>('active');
+  const [selectedOrderForDetail, setSelectedOrderForDetail] = useState<BotOrder | null>(null);
+  const [copiedCheckoutUrl, setCopiedCheckoutUrl] = useState(false);
+
+  // Helper status kedaluwarsa pesanan (> 60 menit)
+  const isOrderExpired = (ord: BotOrder): boolean => {
+    if (ord.status === 'EXPIRED') return true;
+    if (ord.status === 'PAID' || ord.status === 'COMPLETED') return false;
+    const createdAt = new Date(ord.created_at).getTime();
+    if (isNaN(createdAt)) return false;
+    return Date.now() - createdAt > 60 * 60 * 1000;
+  };
+
+  const getEffectiveOrderStatus = (ord: BotOrder): 'PAID' | 'UNPAID' | 'EXPIRED' => {
+    if (ord.status === 'PAID' || ord.status === 'COMPLETED') return 'PAID';
+    if (isOrderExpired(ord)) return 'EXPIRED';
+    return 'UNPAID';
+  };
 
   // Webhook Simulator State
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
@@ -219,6 +310,12 @@ export default function KitaOrderPage() {
       if (res.ok && json.success) {
         toast.success(`Pembayaran ${invoiceToSimulate} berhasil disimulasikan LUNAS!`);
         setSimulationResult(json);
+        setOrders((prev) =>
+          prev.map((o) => (o.invoice_code === invoiceToSimulate ? { ...o, status: 'PAID' } : o))
+        );
+        setSelectedOrderForDetail((prev) =>
+          prev && prev.invoice_code === invoiceToSimulate ? { ...prev, status: 'PAID' } : prev
+        );
         await Promise.allSettled([fetchOrders(), fetchProducts()]);
       } else {
         toast.error(json.error || 'Simulasi gagal');
@@ -232,6 +329,64 @@ export default function KitaOrderPage() {
       setQuickSimulatingId(null);
     }
   };
+
+  // Fetch Live Chat Sessions (Proxy Relay Dua Arah)
+  const fetchLiveSessions = useCallback(async () => {
+    try {
+      const res = await fetch(`${BOT_API_BASE_URL}/admins/sessions/${merchantId}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+          setLiveSessions(json.data);
+        }
+      }
+    } catch (err) {
+      console.warn('Bot live sessions service unreachable:', err);
+    }
+  }, [merchantId]);
+
+  const handleCloseLiveSession = async (sess: BotLiveSession) => {
+    const ok = await modal.confirm(
+      `Akhiri sesi live chat antara Admin ${sess.adminName} dan pelanggan +${sess.customerPhone}? Bot WhatsApp akan kembali melayani pelanggan ini secara otomatis.`,
+      'Akhiri Sesi Live Chat'
+    );
+    if (!ok) return;
+
+    setClosingSessionId(sess.id);
+    try {
+      const res = await fetch(`${BOT_API_BASE_URL}/admins/sessions/${sess.id}/close`, { method: 'POST' });
+      if (res.ok) {
+        toast.success('Sesi live chat berhasil diakhiri.');
+        fetchLiveSessions();
+      } else {
+        toast.error('Gagal mengakhiri sesi.');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Gagal terhubung ke bot');
+    } finally {
+      setClosingSessionId(null);
+    }
+  };
+
+  // Fetch Admins
+  const fetchAdmins = useCallback(async () => {
+    setLoadingAdmins(true);
+    try {
+      const res = await fetch(`${BOT_API_BASE_URL}/admins/${merchantId}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+          setAdmins(json.data);
+        }
+      }
+      // Ambil juga status sesi live chat aktif
+      fetchLiveSessions();
+    } catch (err) {
+      console.warn('Bot admins service unreachable:', err);
+    } finally {
+      setLoadingAdmins(false);
+    }
+  }, [merchantId, fetchLiveSessions]);
 
   // Fetch session status
   const fetchSessionStatus = useCallback(async () => {
@@ -271,14 +426,21 @@ export default function KitaOrderPage() {
     }
   }, [merchantId]);
 
-  // Fetch orders
+  // Fetch orders (realtime & no-cache)
   const fetchOrders = useCallback(async () => {
     try {
-      const res = await fetch(`${BOT_API_BASE_URL}/orders/${merchantId}`);
+      const res = await fetch(`${BOT_API_BASE_URL}/orders/${merchantId}?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.data)) {
           setOrders(json.data);
+          setSelectedOrderForDetail((prev) => {
+            if (!prev) return null;
+            const updated = json.data.find((o: any) => o.invoice_code === prev.invoice_code);
+            return updated || prev;
+          });
         }
       }
     } catch (err) {
@@ -576,11 +738,11 @@ export default function KitaOrderPage() {
   useEffect(() => {
     const loadAll = async () => {
       setLoading(true);
-      await Promise.allSettled([fetchSessionStatus(), fetchProducts(), fetchOrders(), fetchGroups(), fetchPromoHistory(), fetchPromoContacts()]);
+      await Promise.allSettled([fetchSessionStatus(), fetchProducts(), fetchOrders(), fetchGroups(), fetchPromoHistory(), fetchPromoContacts(), fetchAdmins()]);
       setLoading(false);
     };
     loadAll();
-  }, [fetchSessionStatus, fetchProducts, fetchOrders, fetchGroups, fetchPromoHistory, fetchPromoContacts]);
+  }, [fetchSessionStatus, fetchProducts, fetchOrders, fetchGroups, fetchPromoHistory, fetchPromoContacts, fetchAdmins]);
 
   // Periodic poll if pairing or connecting
   useEffect(() => {
@@ -592,10 +754,19 @@ export default function KitaOrderPage() {
     }
   }, [session?.status, fetchSessionStatus]);
 
+  // Periodic poll for orders (realtime status check agar status pesanan otomatis terupdate tanpa nempel status lama)
+  useEffect(() => {
+    if (!merchantId) return;
+    const interval = setInterval(() => {
+      fetchOrders();
+    }, 3500);
+    return () => clearInterval(interval);
+  }, [merchantId, fetchOrders]);
+
   // Refresh handler
   const handleRefresh = async () => {
     setRefreshing(true);
-    await Promise.allSettled([fetchSessionStatus(), fetchProducts(), fetchOrders(), fetchGroups()]);
+    await Promise.allSettled([fetchSessionStatus(), fetchProducts(), fetchOrders(), fetchGroups(), fetchAdmins()]);
     setRefreshing(false);
     toast.success('Data berhasil disinkronkan');
   };
@@ -845,6 +1016,121 @@ export default function KitaOrderPage() {
     }
   };
 
+  // Open Add Admin Modal
+  const handleOpenAddAdmin = () => {
+    setEditingAdmin(null);
+    setAdminForm({
+      name: '',
+      phone: '',
+      role: 'sales',
+      description: '',
+      is_active: true,
+      auto_notify: true,
+    });
+    setIsAdminModalOpen(true);
+  };
+
+  // Open Edit Admin Modal
+  const handleOpenEditAdmin = (admin: BotAdmin) => {
+    setEditingAdmin(admin);
+    setAdminForm({
+      name: admin.name,
+      phone: admin.phone,
+      role: admin.role,
+      description: admin.description || '',
+      is_active: admin.is_active,
+      auto_notify: admin.auto_notify !== undefined ? admin.auto_notify : true,
+    });
+    setIsAdminModalOpen(true);
+  };
+
+  // Save Admin (Create or Update)
+  const handleSaveAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminForm.name.trim()) {
+      toast.error('Nama admin wajib diisi');
+      return;
+    }
+    if (!adminForm.phone.trim()) {
+      toast.error('Nomor WhatsApp admin wajib diisi');
+      return;
+    }
+
+    setIsSubmittingAdmin(true);
+    try {
+      const res = await fetch(`${BOT_API_BASE_URL}/admins/${merchantId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(editingAdmin ? { id: editingAdmin.id } : {}),
+          name: adminForm.name.trim(),
+          phone: adminForm.phone.trim(),
+          role: adminForm.role,
+          role_label: ROLE_OPTIONS.find((r) => r.id === adminForm.role)?.name || 'Admin',
+          description: adminForm.description.trim(),
+          is_active: adminForm.is_active,
+          auto_notify: adminForm.auto_notify,
+        }),
+      });
+
+      const json = await res.json();
+      if (res.ok && json.success) {
+        toast.success(editingAdmin ? 'Data admin berhasil diperbarui' : 'Admin baru berhasil ditambahkan');
+        setIsAdminModalOpen(false);
+        setEditingAdmin(null);
+        await fetchAdmins();
+      } else {
+        toast.error(json.error || 'Gagal menyimpan admin');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Gagal menyimpan admin');
+    } finally {
+      setIsSubmittingAdmin(false);
+    }
+  };
+
+  // Delete Admin
+  const handleDeleteAdmin = async (admin: BotAdmin) => {
+    const confirmed = await modal.confirm(
+      `Apakah Anda yakin ingin menghapus admin "${admin.name}" (${admin.role_label})? Delegasi otomatis tidak akan lagi dikirim ke nomor ini.`,
+      'Hapus Admin'
+    );
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch(`${BOT_API_BASE_URL}/admins/${merchantId}/${admin.id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        toast.success(`Admin "${admin.name}" berhasil dihapus`);
+        setAdmins((prev) => prev.filter((a) => a.id !== admin.id));
+      } else {
+        toast.error(json.error || 'Gagal menghapus admin');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Gagal menghapus admin');
+    }
+  };
+
+  // Toggle Admin Status
+  const handleToggleAdminStatus = async (admin: BotAdmin) => {
+    try {
+      const res = await fetch(`${BOT_API_BASE_URL}/admins/${merchantId}/${admin.id}/toggle`, {
+        method: 'PATCH',
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        toast.success(`Status admin ${admin.name} diubah menjadi ${json.data.is_active ? 'Aktif' : 'Istirahat'}`);
+        setAdmins((prev) => prev.map((a) => (a.id === admin.id ? { ...a, is_active: json.data.is_active } : a)));
+      } else {
+        toast.error(json.error || 'Gagal mengubah status');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Gagal mengubah status admin');
+    }
+  };
+
   // Copy helper
   const handleCopy = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
@@ -871,17 +1157,66 @@ export default function KitaOrderPage() {
     return matchCategory && matchSearch;
   });
 
-  // Filtered Orders
-  const filteredOrders = orders.filter((o) => {
-    const matchFilter = orderFilter === 'all' || o.status === orderFilter;
+  // Filtered Admins
+  const filteredAdmins = admins.filter((a) => {
+    const matchRole = filterAdminRole === 'all' || a.role === filterAdminRole;
     const matchSearch =
-      searchOrder === '' ||
-      o.invoice_code.toLowerCase().includes(searchOrder.toLowerCase()) ||
-      o.customer_phone.includes(searchOrder) ||
-      (o.shipping_address && o.shipping_address.toLowerCase().includes(searchOrder.toLowerCase())) ||
-      (o.order_notes && o.order_notes.toLowerCase().includes(searchOrder.toLowerCase()));
-    return matchFilter && matchSearch;
+      searchAdmin === '' ||
+      a.name.toLowerCase().includes(searchAdmin.toLowerCase()) ||
+      a.phone.includes(searchAdmin) ||
+      (a.role_label && a.role_label.toLowerCase().includes(searchAdmin.toLowerCase())) ||
+      (a.description && a.description.toLowerCase().includes(searchAdmin.toLowerCase()));
+    return matchRole && matchSearch;
   });
+
+  // Hitung jumlah pesanan berdasarkan status efektif
+  const paidOrdersCount = orders.filter((o) => getEffectiveOrderStatus(o) === 'PAID').length;
+  const waitingOrdersCount = orders.filter((o) => getEffectiveOrderStatus(o) === 'UNPAID').length;
+  const expiredOrdersCount = orders.filter((o) => getEffectiveOrderStatus(o) === 'EXPIRED').length;
+  const activeOrdersCount = waitingOrdersCount + paidOrdersCount;
+
+  // Filtered & Prioritized Orders
+  const filteredOrders = orders
+    .filter((o) => {
+      const status = getEffectiveOrderStatus(o);
+      const isPaid = status === 'PAID';
+      const isWaiting = status === 'UNPAID';
+      const isExpired = status === 'EXPIRED';
+
+      let matchFilter = true;
+      if (orderFilter === 'active') {
+        matchFilter = isWaiting || isPaid;
+      } else if (orderFilter === 'PAID') {
+        matchFilter = isPaid;
+      } else if (orderFilter === 'UNPAID') {
+        matchFilter = isWaiting;
+      } else if (orderFilter === 'EXPIRED') {
+        matchFilter = isExpired;
+      } else {
+        matchFilter = true;
+      }
+
+      const matchSearch =
+        searchOrder === '' ||
+        o.invoice_code.toLowerCase().includes(searchOrder.toLowerCase()) ||
+        o.customer_phone.includes(searchOrder) ||
+        (o.customer_name && o.customer_name.toLowerCase().includes(searchOrder.toLowerCase())) ||
+        (o.shipping_address && o.shipping_address.toLowerCase().includes(searchOrder.toLowerCase())) ||
+        (o.order_notes && o.order_notes.toLowerCase().includes(searchOrder.toLowerCase()));
+      return matchFilter && matchSearch;
+    })
+    .sort((a, b) => {
+      // Prioritaskan pesanan aktif di atas: UNPAID aktif (0) -> PAID (1) -> EXPIRED (2)
+      const rank = (ord: BotOrder) => {
+        const st = getEffectiveOrderStatus(ord);
+        if (st === 'UNPAID') return 0;
+        if (st === 'PAID') return 1;
+        return 2;
+      };
+      const rankDiff = rank(a) - rank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -916,13 +1251,23 @@ export default function KitaOrderPage() {
             <ArrowsClockwise weight="bold" className={cn('w-3.5 h-3.5 text-slate-500', refreshing && 'animate-spin')} />
             <span>Sinkronkan</span>
           </button>
-          <button
-            onClick={handleOpenAddProduct}
-            className="flex items-center justify-center space-x-1.5 bg-[#00DDFD] hover:bg-[#00c5e3] text-slate-900 px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-2xs"
-          >
-            <Plus weight="bold" className="w-4 h-4" />
-            <span>Tambah Produk</span>
-          </button>
+          {activeTab === 'admins' ? (
+            <button
+              onClick={handleOpenAddAdmin}
+              className="flex items-center justify-center space-x-1.5 bg-[#00DDFD] hover:bg-[#00c5e3] text-slate-900 px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+            >
+              <Plus weight="bold" className="w-4 h-4" />
+              <span>Tambah Admin</span>
+            </button>
+          ) : (
+            <button
+              onClick={handleOpenAddProduct}
+              className="flex items-center justify-center space-x-1.5 bg-[#00DDFD] hover:bg-[#00c5e3] text-slate-900 px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+            >
+              <Plus weight="bold" className="w-4 h-4" />
+              <span>Tambah Produk</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -945,14 +1290,14 @@ export default function KitaOrderPage() {
           </p>
         </div>
 
-        {/* Card 2: WhatsApp Owner */}
+        {/* Card 2: Multi-Admin CS Team */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">WhatsApp Owner</p>
+          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Tim Multi-Admin</p>
           <h3 className="text-xl font-bold text-slate-800 mt-1">
-            {session?.ownerPhone ? `+${session.ownerPhone}` : 'Belum Diset'}
+            {admins.filter((a) => a.is_active).length} <span className="text-xs font-normal text-slate-400">admin aktif</span>
           </h3>
           <p className="text-xs text-slate-500 mt-1">
-            {session?.ownerPhone ? 'Menerima notifikasi order fisik & jasa' : 'Wajib diisi untuk alert fisik & jasa'}
+            {admins.length} tim terdaftar · Delegasi CS pintar
           </p>
         </div>
 
@@ -971,22 +1316,22 @@ export default function KitaOrderPage() {
 
         {/* Card 4: Total Pesanan */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
-          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Pesanan WA</p>
+          <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pesanan WA</p>
           <h3 className="text-xl font-bold text-slate-800 mt-1">
             {orders.length} <span className="text-xs font-normal text-slate-400">pesanan</span>
           </h3>
           <p className="text-xs text-slate-500 mt-1">
-            {orders.filter((o) => o.status === 'PAID').length} Transaksi Lunas
+            {paidOrdersCount} Selesai · {waitingOrdersCount} Menunggu
           </p>
         </div>
       </div>
 
       {/* 3. Underline Tabs (KitaPay Native) */}
-      <div className="flex items-center space-x-6 border-b border-slate-200">
+      <div className="flex items-center space-x-6 border-b border-slate-200 overflow-x-auto">
         <button
           onClick={() => setActiveTab('katalog')}
           className={cn(
-            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px',
+            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px whitespace-nowrap',
             activeTab === 'katalog'
               ? 'border-[#00DDFD] text-slate-900'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -998,7 +1343,7 @@ export default function KitaOrderPage() {
         <button
           onClick={() => setActiveTab('promosi')}
           className={cn(
-            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px flex items-center gap-1.5',
+            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px flex items-center gap-1.5 whitespace-nowrap',
             activeTab === 'promosi'
               ? 'border-[#00DDFD] text-slate-900'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1009,9 +1354,23 @@ export default function KitaOrderPage() {
         </button>
 
         <button
+          onClick={() => setActiveTab('admins')}
+          className={cn(
+            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px flex items-center gap-1.5 whitespace-nowrap',
+            activeTab === 'admins'
+              ? 'border-[#00DDFD] text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          )}
+        >
+          <UsersThree weight="bold" className="w-4 h-4 text-slate-500" />
+          <span>Tim &amp; Multi-Admin ({admins.length})</span>
+          <span className="px-1.5 py-0.5 text-[10px] bg-emerald-100 text-emerald-800 font-bold rounded-full">Baru</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab('koneksi')}
           className={cn(
-            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px',
+            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px whitespace-nowrap',
             activeTab === 'koneksi'
               ? 'border-[#00DDFD] text-slate-900'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1021,9 +1380,12 @@ export default function KitaOrderPage() {
         </button>
 
         <button
-          onClick={() => setActiveTab('pesanan')}
+          onClick={() => {
+            setActiveTab('pesanan');
+            setSelectedOrderForDetail(null);
+          }}
           className={cn(
-            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px',
+            'pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px whitespace-nowrap',
             activeTab === 'pesanan'
               ? 'border-[#00DDFD] text-slate-900'
               : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -2111,179 +2473,879 @@ export default function KitaOrderPage() {
         </div>
       )}
 
-      {/* TAB CONTENT 3: RIWAYAT PESANAN WHATSAPP */}
-      {activeTab === 'pesanan' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-            <div className="inline-flex bg-slate-100 p-1 rounded-xl">
-              <button
-                onClick={() => setOrderFilter('all')}
-                className={cn(
-                  'px-3 py-1 rounded-lg text-xs font-semibold transition',
-                  orderFilter === 'all'
-                    ? 'bg-white text-slate-800 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                )}
-              >
-                Semua ({orders.length})
-              </button>
-              <button
-                onClick={() => setOrderFilter('PAID')}
-                className={cn(
-                  'px-3 py-1 rounded-lg text-xs font-semibold transition',
-                  orderFilter === 'PAID'
-                    ? 'bg-white text-slate-800 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                )}
-              >
-                Lunas ({orders.filter((o) => o.status === 'PAID').length})
-              </button>
-              <button
-                onClick={() => setOrderFilter('UNPAID')}
-                className={cn(
-                  'px-3 py-1 rounded-lg text-xs font-semibold transition',
-                  orderFilter === 'UNPAID'
-                    ? 'bg-white text-slate-800 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                )}
-              >
-                Menunggu Bayar ({orders.filter((o) => o.status === 'UNPAID').length})
-              </button>
-            </div>
+      {/* TAB CONTENT: TIM & MULTI-ADMIN */}
+      {activeTab === 'admins' && (
+        <div className="space-y-6 animate-in fade-in duration-200">
+          {/* Header Info Banner */}
+          <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-cyan-950 rounded-2xl p-6 text-white shadow-sm relative overflow-hidden">
+            <div className="absolute right-0 top-0 translate-x-10 -translate-y-10 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-2xl">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-semibold backdrop-blur-sm border border-cyan-500/30">
+                  <UsersThree className="w-4 h-4" />
+                  <span>Mode Multi-Admin &amp; Customer Delegation</span>
+                </div>
+                <h2 className="text-xl font-bold tracking-tight text-white">
+                  Satu Nomor WhatsApp Bot, Terkoneksi ke Banyak Admin
+                </h2>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Pelanggan cukup chat ke nomor WhatsApp bot toko Anda. Ketika butuh admin manusia (konsultasi desain, komplain, atau info sales), bot secara pintar membuka <strong>sesi obrolan langsung (Live Proxy Relay)</strong>: admin cukup membalas pesan bot dari WhatsApp pribadinya, dan bot langsung menyampaikannya ke pembeli tanpa membocorkan nomor asli admin!
+                </p>
+              </div>
 
-            <div className="relative w-full sm:w-64">
-              <MagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Cari Invoice atau Nomor HP..."
-                value={searchOrder}
-                onChange={(e) => setSearchOrder(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-slate-800"
-              />
+              {/* Quick Stats Pill */}
+              <div className="grid grid-cols-2 gap-3 shrink-0">
+                <div className="bg-white/10 backdrop-blur-md rounded-xl p-3 border border-white/10 text-center min-w-[110px]">
+                  <p className="text-2xl font-black text-white">{admins.length}</p>
+                  <p className="text-[11px] font-medium text-slate-300 mt-0.5">Total Admin</p>
+                </div>
+                <div className="bg-emerald-500/20 backdrop-blur-md rounded-xl p-3 border border-emerald-500/30 text-center min-w-[110px]">
+                  <p className="text-2xl font-black text-emerald-300">
+                    {admins.filter(a => a.is_active).length}
+                  </p>
+                  <p className="text-[11px] font-medium text-emerald-200 mt-0.5">Siaga (Aktif)</p>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/75 text-slate-500 font-semibold text-xs border-b border-slate-200">
-                <tr>
-                  <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Invoice</th>
-                  <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Pelanggan</th>
-                  <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Rincian Item</th>
-                  <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Total</th>
-                  <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Alamat / Instruksi</th>
-                  <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Status</th>
-                  <th className="py-3.5 px-4 text-right font-semibold uppercase tracking-wider text-[11px]">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-400">
-                      <p className="font-medium text-slate-600 text-sm">Belum ada pesanan via WhatsApp</p>
-                      <p className="text-xs text-slate-400 mt-1">
-                        Pesanan dari obrolan pelanggan akan otomatis tercatat di sini.
+          {/* Active Live Chat Sessions Section (Proxy Relay Dua Arah) */}
+          {liveSessions.length > 0 && (
+            <div className="bg-gradient-to-r from-emerald-950 via-teal-900 to-slate-900 rounded-2xl p-5 border border-emerald-500/30 text-white shadow-md space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="relative flex h-3 w-3">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <span>Sesi Live Chat Sedang Berlangsung</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold">
+                        {liveSessions.length} Obrolan Aktif
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-emerald-200/80">
+                      Bot sedang menjembatani chat pembeli dan admin secara langsung via 1 nomor bot.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchLiveSessions}
+                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-xs font-semibold text-white transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowsClockwise className="w-3.5 h-3.5" />
+                  <span>Segarkan</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {liveSessions.map((sess) => (
+                  <div
+                    key={sess.id}
+                    className="bg-white/10 backdrop-blur-md rounded-xl p-4 border border-white/10 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-white">{sess.customerName}</span>
+                          <span className="text-[10px] font-mono text-emerald-300">+{sess.customerPhone}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 mt-0.5">
+                          Terhubung ke: <strong className="text-white">{sess.adminName}</strong> ({sess.adminRoleLabel})
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold shrink-0">
+                        Live
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-black/20 text-[11px] text-slate-300 space-y-1">
+                      <p className="line-clamp-1">
+                        <span className="text-slate-400">Topik:</span> {sess.reason || 'Bantuan Langsung'}
                       </p>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredOrders.map((ord) => (
-                    <tr key={ord.invoice_code} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono font-semibold text-xs text-slate-800">
-                          {ord.invoice_code}
-                        </span>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {new Date(ord.created_at).toLocaleString('id-ID', {
-                            dateStyle: 'short',
-                            timeStyle: 'short',
-                          })}
-                        </p>
-                      </td>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>Pesan diteruskan: {sess.messageCount || 0}</span>
+                        <span>Mulai: {new Date(sess.startedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB</span>
+                      </div>
+                    </div>
 
-                      <td className="py-3.5 px-4 text-xs">
-                        <p className="font-medium text-slate-800">
-                          {ord.customer_name || 'Pelanggan WA'}
-                        </p>
-                        <a
-                          href={`https://wa.me/${ord.customer_phone}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 font-mono mt-0.5"
-                        >
-                          +{ord.customer_phone}
-                          <ArrowSquareOut className="w-3 h-3 text-slate-400" />
-                        </a>
-                      </td>
+                    <button
+                      type="button"
+                      onClick={() => handleCloseLiveSession(sess)}
+                      disabled={closingSessionId === sess.id}
+                      className="w-full py-1.5 px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      {closingSessionId === sess.id && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{closingSessionId === sess.id ? 'Mengakhiri Sesi...' : 'Akhiri Sesi (Kembalikan ke AI)'}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
-                      <td className="py-3.5 px-4 text-xs">
-                        {ord.items &&
-                          ord.items.map((it, idx) => (
-                            <div key={idx} className="text-slate-600 flex items-center gap-1.5">
-                              <span>{it.name}</span>
-                              <span className="text-slate-400 font-mono text-[11px]">×{it.qty}</span>
-                            </div>
-                          ))}
-                      </td>
+          {/* Controls: Search, Filter Role, & Add Button */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+            {/* Filter Role Badges */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => setFilterAdminRole('all')}
+                className={cn(
+                  'px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer',
+                  filterAdminRole === 'all'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                )}
+              >
+                Semua Role ({admins.length})
+              </button>
+              {ROLE_OPTIONS.map((role) => {
+                const count = admins.filter(a => a.role === role.id).length;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() => setFilterAdminRole(role.id as 'sales' | 'service' | 'support' | 'general')}
+                    className={cn(
+                      'px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer',
+                      filterAdminRole === role.id
+                        ? 'bg-slate-900 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    )}
+                  >
+                    {role.name} {count > 0 && `(${count})`}
+                  </button>
+                );
+              })}
+            </div>
 
-                      <td className="py-3.5 px-4 font-semibold text-slate-900 text-xs">
-                        {formatRupiah(ord.total_amount)}
-                      </td>
+            {/* Search & Actions */}
+            <div className="flex items-center gap-2.5">
+              <div className="relative flex-1 sm:w-64">
+                <MagnifyingGlass className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Cari nama / nomor WA admin..."
+                  value={searchAdmin}
+                  onChange={(e) => setSearchAdmin(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-800 text-slate-900 placeholder:text-slate-400"
+                />
+              </div>
 
-                      <td className="py-3.5 px-4 max-w-xs text-xs text-slate-600">
-                        {ord.shipping_address ? (
-                          <p className="line-clamp-2 text-slate-600">{ord.shipping_address}</p>
-                        ) : ord.order_notes ? (
-                          <p className="line-clamp-2 text-slate-600">{ord.order_notes}</p>
-                        ) : (
-                          <span className="text-slate-400 italic">Produk Digital (Instan)</span>
-                        )}
-                      </td>
+              <button
+                type="button"
+                onClick={handleOpenAddAdmin}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 active:scale-95 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer shrink-0"
+              >
+                <Plus weight="bold" className="w-3.5 h-3.5" />
+                <span>Tambah Admin</span>
+              </button>
+            </div>
+          </div>
 
-                      <td className="py-3.5 px-4">
-                        <span
+          {/* Admin Cards Grid */}
+          {loadingAdmins ? (
+            <div className="py-16 text-center text-slate-500 bg-white rounded-2xl border border-slate-200">
+              <CircleNotch className="w-7 h-7 animate-spin mx-auto text-cyan-600 mb-2" />
+              <p className="text-xs font-semibold text-slate-700">Memuat data tim admin...</p>
+            </div>
+          ) : filteredAdmins.length === 0 ? (
+            <div className="py-16 px-4 text-center bg-white rounded-2xl border border-dashed border-slate-300">
+              <div className="w-14 h-14 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center mx-auto mb-3 shadow-inner">
+                <UsersThree className="w-7 h-7" />
+              </div>
+              <h3 className="text-sm font-bold text-slate-800 mb-1">
+                {admins.length === 0 ? 'Belum Ada Admin Terdaftar' : 'Admin Tidak Ditemukan'}
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto mb-5 leading-relaxed">
+                {admins.length === 0
+                  ? 'Tambahkan anggota tim toko Anda (misal CS Penjualan, Desainer Jasa, atau Tim Komplain) agar WhatsApp Bot dapat mendelegasikan pelanggan secara otomatis.'
+                  : 'Tidak ada admin yang sesuai dengan kriteria pencarian atau filter peran yang dipilih.'}
+              </p>
+              {admins.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={handleOpenAddAdmin}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer"
+                >
+                  <Plus weight="bold" className="w-4 h-4" />
+                  <span>Daftarkan Admin Pertama</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setSearchAdmin(''); setFilterAdminRole('all'); }}
+                  className="text-xs font-semibold text-cyan-700 hover:underline"
+                >
+                  Reset Filter &amp; Pencarian
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredAdmins.map((admin) => {
+                const roleObj = ROLE_OPTIONS.find(r => r.id === admin.role);
+                const roleLabel = roleObj ? roleObj.name : admin.role;
+                
+                // Color badges according to role
+                const roleColorMap: Record<string, { bg: string, text: string, border: string }> = {
+                  sales: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200' },
+                  service: { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200' },
+                  support: { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200' },
+                  general: { bg: 'bg-slate-100', text: 'text-slate-700', border: 'border-slate-300' }
+                };
+                const style = roleColorMap[admin.role] || roleColorMap.general;
+
+                return (
+                  <div
+                    key={admin.id}
+                    className={cn(
+                      'bg-white rounded-2xl border p-5 transition flex flex-col justify-between shadow-2xs hover:shadow-md',
+                      admin.is_active ? 'border-slate-200' : 'border-slate-200/60 opacity-75 bg-slate-50/50'
+                    )}
+                  >
+                    <div className="space-y-4">
+                      {/* Top Row: Avatar + Name + Toggle */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className={cn(
+                            'w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 border',
+                            style.bg, style.text, style.border
+                          )}>
+                            {admin.name.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-900 line-clamp-1">{admin.name}</h4>
+                            <span className={cn(
+                              'inline-block px-2 py-0.5 rounded-md text-[10px] font-bold border mt-0.5',
+                              style.bg, style.text, style.border
+                            )}>
+                              {roleLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Switch Active Status */}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAdminStatus(admin)}
+                          title={admin.is_active ? 'Klik untuk istirahatkan admin' : 'Klik untuk mengaktifkan admin'}
                           className={cn(
-                            'text-xs font-semibold px-2 py-0.5 rounded inline-flex items-center gap-1',
-                            ord.status === 'PAID'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : ord.status === 'UNPAID'
-                              ? 'bg-amber-50 text-amber-700'
-                              : 'bg-slate-100 text-slate-600'
+                            'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer',
+                            admin.is_active
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
                           )}
                         >
-                          {ord.status === 'PAID' ? 'Lunas' : ord.status === 'UNPAID' ? 'Menunggu Bayar' : ord.status}
-                        </span>
-                      </td>
+                          <span className={cn('w-1.5 h-1.5 rounded-full', admin.is_active ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400')} />
+                          <span>{admin.is_active ? 'Siaga' : 'Istirahat'}</span>
+                        </button>
+                      </div>
 
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {ord.status === 'UNPAID' && (
-                            <button
-                              onClick={() => handleRunSimulation(ord.invoice_code)}
-                              disabled={quickSimulatingId === ord.invoice_code}
-                              className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium rounded-lg transition shadow-2xs"
-                              title="Simulasikan Pelanggan Membayar QRIS ini (Kirim Webhook)"
-                            >
-                              {quickSimulatingId === ord.invoice_code ? 'Memproses...' : 'Simulasi Bayar'}
-                            </button>
-                          )}
+                      {/* WhatsApp Phone Info */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-500 text-[11px] font-medium flex items-center gap-1">
+                            <Phone className="w-3.5 h-3.5 text-slate-400" />
+                            WhatsApp:
+                          </span>
                           <a
-                            href={`https://wa.me/${ord.customer_phone}?text=Halo%20kak%2C%20terima%20kasih%20telah%20order%20di%20toko%20kami%20dengan%20nomor%20invoice%20${ord.invoice_code}.`}
+                            href={`https://wa.me/${admin.phone}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 text-xs font-medium rounded-lg transition"
+                            className="font-mono font-bold text-slate-800 hover:text-emerald-600 inline-flex items-center gap-1"
                           >
-                            Chat
+                            <span>+{admin.phone}</span>
+                            <ArrowSquareOut className="w-3 h-3 text-slate-400" />
                           </a>
                         </div>
+                      </div>
+
+                      {/* Description / Specialty */}
+                      <div className="text-xs text-slate-600 leading-relaxed bg-white border border-slate-100 rounded-xl p-3 min-h-[56px]">
+                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                          Spesialisasi / Deskripsi:
+                        </p>
+                        <p className="line-clamp-2 text-slate-700">
+                          {admin.description || 'Menangani obrolan umum pelanggan seputar toko.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Footer Actions */}
+                    <div className="flex items-center justify-end gap-2 pt-4 mt-4 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditAdmin(admin)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                      >
+                        <PencilSimple className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAdmin(admin)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 transition cursor-pointer"
+                      >
+                        <Trash className="w-3.5 h-3.5 text-rose-500" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB CONTENT 3: RIWAYAT PESANAN WHATSAPP */}
+      {activeTab === 'pesanan' && (
+        selectedOrderForDetail ? (
+          /* ========================================================= */
+          /* BUILT-IN VIEW: RINCIAN LENGKAP PESANAN 1 HALAMAN          */
+          /* ========================================================= */
+          <div className="space-y-5 animate-in fade-in duration-200">
+            {/* Top Bar / Breadcrumb Navigation */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedOrderForDetail(null)}
+                className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200 transition shadow-2xs cursor-pointer w-fit"
+              >
+                <ArrowLeft weight="bold" className="w-4 h-4 text-slate-500" />
+                <span>Kembali ke Riwayat Pesanan</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 text-slate-500" />
+                  <span>Cetak Invoice</span>
+                </button>
+                <a
+                  href={`https://wa.me/${selectedOrderForDetail.customer_phone}?text=Halo%20kak%20${encodeURIComponent(
+                    selectedOrderForDetail.customer_name || 'Pelanggan'
+                  )}%2C%20terima%20kasih%20telah%20order%20dengan%20nomor%20invoice%20${selectedOrderForDetail.invoice_code}.`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+                >
+                  <WhatsappLogo weight="fill" className="w-4 h-4" />
+                  <span>Chat Pelanggan WhatsApp</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Main Detail Container Card */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs space-y-6">
+              {/* Order Header Summary */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-100">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 border border-slate-200">
+                    <Receipt weight="bold" className="w-5 h-5 text-slate-700" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h2 className="font-extrabold text-slate-900 text-lg font-mono tracking-tight">
+                        {selectedOrderForDetail.invoice_code}
+                      </h2>
+                      {(() => {
+                        const effectiveStatus = getEffectiveOrderStatus(selectedOrderForDetail);
+                        const isPaid = effectiveStatus === 'PAID';
+                        const isPending = effectiveStatus === 'UNPAID';
+                        return (
+                          <span
+                            className={cn(
+                              'text-xs font-bold px-3 py-1 rounded-full inline-flex items-center gap-1.5 border',
+                              isPaid
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : isPending
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-slate-100 text-slate-500 border-slate-200'
+                            )}
+                          >
+                            {isPaid ? (
+                              <>
+                                <CheckCircle weight="fill" className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>SELESAI (LUNAS)</span>
+                              </>
+                            ) : isPending ? (
+                              <>
+                                <Clock weight="fill" className="w-3.5 h-3.5 text-amber-600" />
+                                <span>MENUNGGU PEMBAYARAN</span>
+                              </>
+                            ) : (
+                              <>
+                                <Clock weight="fill" className="w-3.5 h-3.5 text-slate-400" />
+                                <span>KADALUWARSA (WAKTU HABIS)</span>
+                              </>
+                            )}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Waktu Pemesanan:{' '}
+                      <span className="font-medium text-slate-700">
+                        {new Date(selectedOrderForDetail.created_at).toLocaleString('id-ID', {
+                          dateStyle: 'full',
+                          timeStyle: 'medium',
+                        })}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2-Columns Grid: Pelanggan & Info Pengiriman */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Card 1: Data Pelanggan */}
+                <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Data Pelanggan
+                    </span>
+                    <a
+                      href={`https://wa.me/${selectedOrderForDetail.customer_phone}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition"
+                    >
+                      <span>+{selectedOrderForDetail.customer_phone}</span>
+                      <ArrowSquareOut className="w-3 h-3 text-slate-400" />
+                    </a>
+                  </div>
+                  <div>
+                    <p className="text-base font-bold text-slate-900">
+                      {selectedOrderForDetail.customer_name || 'Pelanggan WA'}
+                    </p>
+                    <p className="text-xs text-slate-500 font-mono mt-0.5">
+                      Nomor WhatsApp: +{selectedOrderForDetail.customer_phone}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Card 2: Pengiriman / Tipe Layanan */}
+                <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-2">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                    {selectedOrderForDetail.shipping_address
+                      ? 'Alamat Pengiriman (Produk Fisik)'
+                      : selectedOrderForDetail.order_notes && !/^\d{4}-\d{2}-\d{2}T/.test(selectedOrderForDetail.order_notes)
+                      ? 'Instruksi / Catatan Pelanggan'
+                      : 'Alamat / Catatan Pesanan'}
+                  </span>
+                  <div className="text-xs text-slate-700 leading-relaxed">
+                    {selectedOrderForDetail.shipping_address ? (
+                      <p className="text-slate-900 font-medium whitespace-pre-wrap">{selectedOrderForDetail.shipping_address}</p>
+                    ) : selectedOrderForDetail.order_notes && !/^\d{4}-\d{2}-\d{2}T/.test(selectedOrderForDetail.order_notes) ? (
+                      <p className="text-slate-900 font-medium whitespace-pre-wrap">{selectedOrderForDetail.order_notes}</p>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-slate-500 py-1">
+                        <Lightning weight="fill" className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span>Produk Digital — dikirimkan secara instan otomatis via chat WhatsApp.</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Rincian Produk & Item */}
+              <div className="space-y-2.5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Item yang Dipesan
+                </span>
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="py-3 px-4 font-semibold">Produk</th>
+                        <th className="py-3 px-4 font-semibold text-center">Tipe</th>
+                        <th className="py-3 px-4 font-semibold text-right">Harga</th>
+                        <th className="py-3 px-4 font-semibold text-center">Qty</th>
+                        <th className="py-3 px-4 font-semibold text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(selectedOrderForDetail.items || []).map((item, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/50">
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-900 text-sm">{item.name}</p>
+                            <span className="font-mono text-[11px] text-slate-400">{item.code}</span>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 capitalize">
+                              {item.type === 'digital' ? 'Digital' : item.type === 'physical' ? 'Fisik' : 'Jasa'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right text-slate-600 font-mono text-xs">
+                            {formatRupiah(item.price)}
+                          </td>
+                          <td className="py-3 px-4 text-center font-bold text-slate-900">
+                            {item.qty}
+                          </td>
+                          <td className="py-3 px-4 text-right font-bold text-slate-900 font-mono text-xs">
+                            {formatRupiah(item.subtotal || item.price * item.qty)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {/* Subtotal & Total Breakdown */}
+                  <div className="bg-slate-50/70 p-4 border-t border-slate-200 space-y-2 text-xs">
+                    {(() => {
+                      const itemsSum = (selectedOrderForDetail.items || []).reduce(
+                        (acc, it) => acc + (it.subtotal || it.price * it.qty),
+                        0
+                      );
+                      const feeMdr = selectedOrderForDetail.total_amount > itemsSum ? selectedOrderForDetail.total_amount - itemsSum : 0;
+                      return (
+                        <>
+                          <div className="flex justify-between text-slate-600">
+                            <span>Subtotal Produk</span>
+                            <span className="font-mono text-slate-800">{formatRupiah(itemsSum)}</span>
+                          </div>
+                          {feeMdr > 0 && (
+                            <div className="flex justify-between text-slate-600">
+                              <span>Biaya Layanan / QRIS KitaPay</span>
+                              <span className="font-mono text-slate-800">{formatRupiah(feeMdr)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between items-center text-sm font-extrabold text-slate-900 pt-2 border-t border-slate-200">
+                            <span>Total Tagihan</span>
+                            <span className="text-lg text-slate-900 font-mono">
+                              {formatRupiah(selectedOrderForDetail.total_amount)}
+                            </span>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Payment & KitaPay Checkout URL Card (CLEAN LIGHT KITAPAY BRANDING) */}
+              <div className="p-5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <QrCode weight="bold" className="w-5 h-5 text-slate-700" />
+                    <span className="font-bold text-xs uppercase tracking-wider text-slate-800">
+                      Pembayaran QRIS Resmi KitaPay
+                    </span>
+                  </div>
+                  <span className="text-xs text-slate-500 font-mono px-2.5 py-0.5 bg-white border border-slate-200 rounded-md">
+                    Metode: {selectedOrderForDetail.payment_method || 'QRIS'}
+                  </span>
+                </div>
+
+                {selectedOrderForDetail.kitapay_transaction_id && (
+                  <div className="space-y-1.5">
+                    {(() => {
+                      const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://kitapay.rinzgroup.web.id';
+                      const checkoutUrl = `${baseUrl}/checkout/${selectedOrderForDetail.kitapay_transaction_id}`;
+                      return (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-white p-3 rounded-lg border border-slate-200">
+                          <div className="min-w-0 pr-2">
+                            <span className="text-slate-500 block text-[11px] font-medium mb-0.5">
+                              Link Checkout Pembayaran Pelanggan:
+                            </span>
+                            <p className="font-mono text-slate-800 truncate text-xs select-all font-medium">
+                              {checkoutUrl}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(checkoutUrl);
+                                setCopiedCheckoutUrl(true);
+                                setTimeout(() => setCopiedCheckoutUrl(false), 2000);
+                                toast.success('Link checkout KitaPay disalin ke clipboard!');
+                              }}
+                              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-lg transition cursor-pointer flex items-center gap-1.5 font-medium"
+                              title="Salin Link Checkout"
+                            >
+                              {copiedCheckoutUrl ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-500" />}
+                              <span>{copiedCheckoutUrl ? 'Tersalin' : 'Salin Link'}</span>
+                            </button>
+                            <a
+                              href={checkoutUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition flex items-center gap-1.5 text-xs shadow-2xs"
+                              title="Buka Link di Tab Baru"
+                            >
+                              <span>Buka Halaman</span>
+                              <ArrowSquareOut className="w-3.5 h-3.5" />
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {getEffectiveOrderStatus(selectedOrderForDetail) === 'UNPAID' ? (
+                  <div className="pt-3 flex items-center justify-between border-t border-slate-200 text-xs flex-wrap gap-2">
+                    <span className="text-slate-600 text-xs">
+                      Ingin simulasikan pembeli membayar pesanan ini (test webhook otomatis lunas)?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRunSimulation(selectedOrderForDetail.invoice_code)}
+                      disabled={quickSimulatingId === selectedOrderForDetail.invoice_code}
+                      className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold rounded-lg text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Lightning weight="fill" className={cn('w-3.5 h-3.5 text-amber-500', quickSimulatingId === selectedOrderForDetail.invoice_code && 'animate-spin')} />
+                      <span>{quickSimulatingId === selectedOrderForDetail.invoice_code ? 'Memproses...' : 'Simulasi Bayar Sekarang'}</span>
+                    </button>
+                  </div>
+                ) : getEffectiveOrderStatus(selectedOrderForDetail) === 'EXPIRED' ? (
+                  <div className="pt-3 flex items-center justify-between border-t border-slate-200 text-xs text-slate-500">
+                    <span>Pesanan ini sudah kedaluwarsa (&gt; 60 menit). Batas waktu pembayaran telah lewat.</span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* ========================================================= */
+          /* TABLE VIEW: RIWAYAT PESANAN WHATSAPP                      */
+          /* ========================================================= */
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+              <div className="inline-flex bg-slate-100 p-1 rounded-xl flex-wrap gap-0.5">
+                <button
+                  onClick={() => setOrderFilter('active')}
+                  className={cn(
+                    'px-3 py-1 rounded-lg text-xs font-semibold transition',
+                    orderFilter === 'active'
+                      ? 'bg-white text-slate-800 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  )}
+                  title="Menampilkan pesanan aktif (Menunggu Bayar & Selesai) tanpa yang kadaluwarsa"
+                >
+                  Aktif ({activeOrdersCount})
+                </button>
+                <button
+                  onClick={() => setOrderFilter('all')}
+                  className={cn(
+                    'px-3 py-1 rounded-lg text-xs font-semibold transition',
+                    orderFilter === 'all'
+                      ? 'bg-white text-slate-800 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  )}
+                >
+                  Semua ({orders.length})
+                </button>
+                <button
+                  onClick={() => setOrderFilter('UNPAID')}
+                  className={cn(
+                    'px-3 py-1 rounded-lg text-xs font-semibold transition',
+                    orderFilter === 'UNPAID'
+                      ? 'bg-white text-slate-800 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  )}
+                >
+                  Menunggu ({waitingOrdersCount})
+                </button>
+                <button
+                  onClick={() => setOrderFilter('PAID')}
+                  className={cn(
+                    'px-3 py-1 rounded-lg text-xs font-semibold transition',
+                    orderFilter === 'PAID'
+                      ? 'bg-white text-slate-800 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  )}
+                >
+                  Selesai ({paidOrdersCount})
+                </button>
+                <button
+                  onClick={() => setOrderFilter('EXPIRED')}
+                  className={cn(
+                    'px-3 py-1 rounded-lg text-xs font-semibold transition',
+                    orderFilter === 'EXPIRED'
+                      ? 'bg-white text-slate-800 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  )}
+                  title="Pesanan yang sudah lewat waktu pembayaran (> 60 menit)"
+                >
+                  Kadaluwarsa ({expiredOrdersCount})
+                </button>
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <MagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Cari Invoice atau Nomor HP..."
+                  value={searchOrder}
+                  onChange={(e) => setSearchOrder(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-slate-800"
+                />
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50/75 text-slate-500 font-semibold text-xs border-b border-slate-200">
+                  <tr>
+                    <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Invoice</th>
+                    <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Pelanggan</th>
+                    <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Rincian Item</th>
+                    <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Total</th>
+                    <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Alamat / Instruksi</th>
+                    <th className="py-3.5 px-4 font-semibold uppercase tracking-wider text-[11px]">Status</th>
+                    <th className="py-3.5 px-4 text-right font-semibold uppercase tracking-wider text-[11px]">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredOrders.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                        <p className="font-medium text-slate-600 text-sm">Belum ada pesanan via WhatsApp</p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Pesanan dari obrolan pelanggan akan otomatis tercatat di sini.
+                        </p>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    filteredOrders.map((ord) => (
+                      <tr key={ord.invoice_code} className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-3.5 px-4">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrderForDetail(ord)}
+                            className="font-mono font-semibold text-xs text-sky-600 hover:text-sky-800 hover:underline text-left block cursor-pointer"
+                            title="Klik untuk membuka rincian pesanan"
+                          >
+                            {ord.invoice_code}
+                          </button>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {new Date(ord.created_at).toLocaleString('id-ID', {
+                              dateStyle: 'short',
+                              timeStyle: 'short',
+                            })}
+                          </p>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-xs">
+                          <p
+                            onClick={() => setSelectedOrderForDetail(ord)}
+                            className="font-medium text-slate-800 hover:text-sky-600 cursor-pointer"
+                            title="Klik untuk membuka rincian pesanan"
+                          >
+                            {ord.customer_name || 'Pelanggan WA'}
+                          </p>
+                          <a
+                            href={`https://wa.me/${ord.customer_phone}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 font-mono mt-0.5"
+                          >
+                            +{ord.customer_phone}
+                            <ArrowSquareOut className="w-3 h-3 text-slate-400" />
+                          </a>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-xs">
+                          {ord.items &&
+                            ord.items.map((it, idx) => (
+                              <div key={idx} className="text-slate-600 flex items-center gap-1.5">
+                                <span>{it.name}</span>
+                                <span className="text-slate-400 font-mono text-[11px]">×{it.qty}</span>
+                              </div>
+                            ))}
+                        </td>
+
+                        <td className="py-3.5 px-4 font-semibold text-slate-900 text-xs">
+                          {formatRupiah(ord.total_amount)}
+                        </td>
+
+                        <td className="py-3.5 px-4 max-w-xs text-xs text-slate-600">
+                          {ord.shipping_address ? (
+                            <p className="line-clamp-2 text-slate-600">{ord.shipping_address}</p>
+                          ) : ord.order_notes && !/^\d{4}-\d{2}-\d{2}T/.test(ord.order_notes) ? (
+                            <p className="line-clamp-2 text-slate-600">{ord.order_notes}</p>
+                          ) : (
+                            <span className="text-slate-400 italic">Produk Digital (Instan)</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {(() => {
+                            const status = getEffectiveOrderStatus(ord);
+                            if (status === 'PAID') {
+                              return (
+                                <span className="text-xs font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  <span>Selesai</span>
+                                </span>
+                              );
+                            }
+                            if (status === 'UNPAID') {
+                              return (
+                                <span className="text-xs font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                  <span>Menunggu</span>
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="text-xs font-semibold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 bg-slate-100 text-slate-500 border border-slate-200" title="Pesanan telah melewati batas waktu 60 menit">
+                                <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                                <span>Kadaluwarsa</span>
+                              </span>
+                            );
+                          })()}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderForDetail(ord)}
+                              className="px-2.5 py-1 bg-slate-900 hover:bg-black text-white text-xs font-semibold rounded-lg transition shadow-2xs flex items-center gap-1 cursor-pointer"
+                              title="Buka 1 Halaman Full Rincian Pesanan"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Detail</span>
+                            </button>
+                            {getEffectiveOrderStatus(ord) === 'UNPAID' && (
+                              <button
+                                onClick={() => handleRunSimulation(ord.invoice_code)}
+                                disabled={quickSimulatingId === ord.invoice_code}
+                                className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-medium rounded-lg transition shadow-2xs cursor-pointer"
+                                title="Simulasikan Pelanggan Membayar QRIS ini (Kirim Webhook)"
+                              >
+                                {quickSimulatingId === ord.invoice_code ? 'Memproses...' : 'Simulasi'}
+                              </button>
+                            )}
+                            <a
+                              href={`https://wa.me/${ord.customer_phone}?text=Halo%20kak%2C%20terima%20kasih%20telah%20order%20di%20toko%20kami%20dengan%20nomor%20invoice%20${ord.invoice_code}.`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 border border-slate-200 text-xs font-medium rounded-lg transition"
+                            >
+                              Chat
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        )
       )}
 
       {/* MODAL: TAMBAH / EDIT PRODUK */}
@@ -2601,6 +3663,182 @@ export default function KitaOrderPage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TAMBAH / EDIT ADMIN */}
+      {isAdminModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-lg overflow-hidden shadow-2xl animate-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-cyan-100 text-cyan-700 flex items-center justify-center">
+                  <UserCircle weight="bold" className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800">
+                    {editingAdmin ? 'Edit Data Admin' : 'Tambah Admin Baru'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Admin ini akan menerima delegasi pelanggan dari nomor WhatsApp bot.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAdminModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSaveAdmin} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nama Lengkap Admin <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: Dafa (Desain Studio) atau Rina Sales"
+                  value={adminForm.name}
+                  onChange={(e) => setAdminForm(prev => ({ ...prev, name: e.target.value }))}
+                  className="w-full px-3.5 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-slate-800 shadow-2xs"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nomor WhatsApp Admin <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="08123456789 atau 628123456789"
+                  value={adminForm.phone}
+                  onChange={(e) => setAdminForm(prev => ({ ...prev, phone: e.target.value }))}
+                  className="w-full px-3.5 py-2 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-slate-800 shadow-2xs"
+                  required
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Nomor ini akan dihubungi oleh pelanggan atau dikirimkan notifikasi langsung saat ada delegasi.
+                </p>
+              </div>
+
+              {/* Headless UI Listbox for Role Selection - STRICT CUSTOM UI COMPONENT */}
+              <div>
+                <Listbox
+                  value={adminForm.role}
+                  onChange={(val) => setAdminForm(prev => ({ ...prev, role: val }))}
+                >
+                  {({ open }) => (
+                    <div className="relative">
+                      <Listbox.Label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Peran / Divisi Admin <span className="text-rose-500">*</span>
+                      </Listbox.Label>
+                      <Listbox.Button className="relative w-full cursor-pointer rounded-xl bg-white py-2.5 pl-3.5 pr-10 text-left border border-slate-300 text-xs focus:outline-none focus:border-slate-800 shadow-2xs">
+                        <span className="block truncate font-semibold text-slate-900">
+                          {ROLE_OPTIONS.find(r => r.id === adminForm.role)?.name || adminForm.role}
+                        </span>
+                        <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                          <CaretDown className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                        </span>
+                      </Listbox.Button>
+                      <Transition
+                        show={open}
+                        as={React.Fragment}
+                        leave="transition ease-in duration-100"
+                        leaveFrom="opacity-100"
+                        leaveTo="opacity-0"
+                      >
+                        <Listbox.Options className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-xs shadow-xl ring-1 ring-black/5 focus:outline-none">
+                          {ROLE_OPTIONS.map((option) => (
+                            <Listbox.Option
+                              key={option.id}
+                              value={option.id}
+                              className={({ active, selected }) =>
+                                `relative cursor-pointer select-none py-2.5 px-3.5 transition-colors ${
+                                  active ? 'bg-cyan-50/70 text-cyan-900' : 'text-slate-900'
+                                } ${selected ? 'font-bold bg-slate-50' : 'font-normal'}`
+                              }
+                            >
+                              {({ selected }) => (
+                                <div className="flex flex-col gap-0.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className={`block truncate ${selected ? 'font-bold text-slate-900' : 'text-slate-800'}`}>
+                                      {option.name}
+                                    </span>
+                                    {selected && (
+                                      <Check className="h-4 w-4 text-cyan-600 shrink-0" aria-hidden="true" />
+                                    )}
+                                  </div>
+                                  <span className="text-[11px] text-slate-500 font-normal">
+                                    {option.desc}
+                                  </span>
+                                </div>
+                              )}
+                            </Listbox.Option>
+                          ))}
+                        </Listbox.Options>
+                      </Transition>
+                    </div>
+                  )}
+                </Listbox>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Deskripsi / Spesialisasi Penanganan
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Contoh: Khusus order jasa desain logo, revisi mockup, dan portofolio..."
+                  value={adminForm.description}
+                  onChange={(e) => setAdminForm(prev => ({ ...prev, description: e.target.value }))}
+                  className="w-full px-3.5 py-2 text-xs text-slate-900 bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-slate-800 shadow-2xs resize-none"
+                />
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Bot AI membaca deskripsi ini untuk memilih admin yang paling relevan saat pelanggan bertanya.
+                </p>
+              </div>
+
+              <div className="pt-1">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={adminForm.is_active}
+                    onChange={(e) => setAdminForm(prev => ({ ...prev, is_active: e.target.checked }))}
+                    className="w-4 h-4 text-cyan-600 rounded border-slate-300 focus:ring-cyan-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-slate-700">
+                    Status Siaga (Aktif Menerima Delegasi Chat)
+                  </span>
+                </label>
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsAdminModalOpen(false)}
+                  disabled={isSubmittingAdmin}
+                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingAdmin}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-bold rounded-xl text-xs transition shadow-2xs disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmittingAdmin && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{editingAdmin ? 'Simpan Perubahan' : 'Tambahkan Admin'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

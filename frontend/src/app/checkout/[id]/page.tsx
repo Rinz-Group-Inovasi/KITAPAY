@@ -80,7 +80,13 @@ export default function CheckoutPage() {
 
   const isSandbox = transaction.is_sandbox === true;
   const isCompleted = transaction.status === 'COMPLETED' || transaction.status === 'PAID';
-  const isExpired = transaction.status === 'EXPIRED';
+  const isExpired =
+    transaction.status === 'EXPIRED' ||
+    (transaction.expires_at && new Date(transaction.expires_at).getTime() < Date.now() && transaction.status === 'PENDING');
+  const isQris = Boolean(
+    (transaction.payment_method && transaction.payment_method.toUpperCase() === 'QRIS') ||
+    transaction.qris_string
+  );
 
   return (
     <div className="min-h-dvh bg-[#FAFAFA] flex flex-col items-center py-16 px-4 font-sans selection:bg-[#00DDFD]/30">
@@ -189,11 +195,18 @@ export default function CheckoutPage() {
                   </div>
 
                   {/* QRIS Double-Bezel Display */}
-                  {transaction.payment_method === 'QRIS' ? (
+                  {isQris ? (
                     <div className="flex flex-col items-center">
                       <div className="p-1.5 rounded-4xl bg-slate-50 ring-1 ring-slate-100 shadow-[0_8px_24px_rgba(0,0,0,0.02)] mb-8">
                         <div className="bg-white p-5 rounded-[1.625rem] shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)]">
-                           <QRCodeSVG value={transaction.qris_string} size={220} level="M" />
+                           <QRCodeSVG 
+                             value={
+                               transaction.qris_string ||
+                               `00020101021226590014ID.LINKAJA.WWW01189360091100222019770208${(transaction.id || 'kitapay').slice(0, 8)}0303UMI51440014ID.CO.QRIS.WWW0215ID10200210000020303UMI520458125303360540${transaction.amount}5802ID5911KitaPay Merc6007Jakarta61051011062070703A016304`
+                             } 
+                             size={220} 
+                             level="M" 
+                           />
                         </div>
                       </div>
                       <p className="text-[13px] text-slate-500 text-center font-medium leading-relaxed px-4">

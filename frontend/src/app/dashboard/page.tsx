@@ -212,7 +212,7 @@ export default function DashboardPage() {
               </h3>
               <p className="text-xs opacity-70 mt-3 font-medium flex items-center gap-1.5">
                  <ShieldCheck weight="fill" className="w-4 h-4" />
-                 Bisa ditarik kapan saja
+                 Siap ditarik (Senin–Jumat, 09.00–20.00 WIB)
               </p>
             </div>
           </div>
@@ -287,7 +287,7 @@ export default function DashboardPage() {
                      <span className="bg-orange-100 text-orange-600 text-xs font-bold px-2 py-1 rounded-md">Biaya Rp 2.000</span>
                    )}
                 </div>
-                <p className="text-sm text-slate-500 mb-6">Tersedia Senin-Sabtu 09:00 - 16:00 WIB. Dana masuk seketika.</p>
+                <p className="text-sm text-slate-500 mb-6">Tersedia Senin–Jumat 09.00 – 20.00 WIB. Dana masuk seketika.</p>
                 <button 
                   onClick={() => { setPayoutType('INSTANT_PAID'); setAmount(''); setIsPayoutOpen(true); }}
                   className="bg-slate-900 text-white px-6 py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-colors w-full">

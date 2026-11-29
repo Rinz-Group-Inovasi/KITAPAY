@@ -40,18 +40,9 @@ export async function updateSession(request: NextRequest, baseResponse: NextResp
   const isAuthPath = path.startsWith('/login') || path.startsWith('/auth');
 
   if (!user && !isAuthPath && isProtectedPath) {
-    // no user, potentially respond by redirecting the user to the login page
+    // no user, redirect cleanly to /login on the current domain
     const url = request.nextUrl.clone();
-    
-    // If it's a subdomain environment, redirect to login subdomain
-    const hostHeader = request.headers.get('host') || '';
-    if (hostHeader.startsWith('app.')) {
-      url.host = hostHeader.replace('app.', 'login.');
-      url.pathname = '/';
-    } else {
-      url.pathname = '/login';
-    }
-    
+    url.pathname = '/login';
     return NextResponse.redirect(url);
   }
 

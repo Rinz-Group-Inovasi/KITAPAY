@@ -543,3 +543,4 @@ export default function SuperAdminFinancePage() {
     </div>
   );
 }
+

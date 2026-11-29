@@ -46,14 +46,7 @@ export function AuthProvider({
       
       if (event === 'SIGNED_OUT') {
         if (typeof window !== 'undefined') {
-          const host = window.location.host;
-          let loginHost = host;
-          if (host.startsWith('app.')) {
-            loginHost = host.replace('app.', 'login.');
-          } else if (!host.startsWith('login.')) {
-            loginHost = `login.${host}`;
-          }
-          window.location.href = `${window.location.protocol}//${loginHost}/`;
+          window.location.href = '/login';
         } else {
           router.push('/login');
         }
@@ -67,6 +60,11 @@ export function AuthProvider({
 
   const signOut = async () => {
     await supabase.auth.signOut();
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login';
+    } else {
+      router.push('/login');
+    }
   };
 
   if (loading && !user) {

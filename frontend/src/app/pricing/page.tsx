@@ -238,7 +238,7 @@ export default function PricingPage() {
                 <tr className="hover:bg-slate-50/60 transition-colors bg-slate-50/30">
                   <td className="py-4 px-5">
                     <span className="font-semibold text-slate-900 block">Penarikan Terjadwal</span>
-                    <span className="text-xs text-slate-400">Otomatis hari Jumat/Sabtu</span>
+                    <span className="text-xs text-slate-400">Pengajuan Jumat (09.00–20.00 WIB), cair Sabtu</span>
                   </td>
                   <td className="py-4 px-5">
                     <span className="font-semibold text-slate-900 text-sm">Semua Rekening Bank di Indonesia</span>
@@ -306,7 +306,7 @@ export default function PricingPage() {
               </div>
               <div>
                 <span className="font-bold text-slate-900 text-sm block">Semua Rekening Bank di Indonesia</span>
-                <p className="text-[11px] text-slate-500 mt-0.5">Otomatis diproses setiap Jumat/Sabtu (140+ bank)</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">Pengajuan hari Jumat (09.00–20.00 WIB), cair Sabtu (140+ bank)</p>
               </div>
             </div>
           </div>
