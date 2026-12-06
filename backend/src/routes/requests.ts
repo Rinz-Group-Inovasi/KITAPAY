@@ -4,6 +4,7 @@ import { KycEngine } from '../services/KycEngine';
 import { sendWhatsAppNotification } from '../services/whatsappNotifier';
 import { requireAdmin, requireMerchantAuth } from '../middleware/auth';
 import { isAllowedPayoutBank } from '../utils/kycLimits';
+import { decryptRequestPayload, encryptKycPayload } from '../utils/kycCrypto';
 
 const router = Router();
 
@@ -86,13 +87,16 @@ router.post('/submit', requireMerchantAuth, async (req, res) => {
             }
         }
 
+        // > Enkripsi NIK dan Data Pribadi KYC Sebelum Disimpan ke Database
+        const storedPayload = requestType === 'KYC' ? encryptKycPayload(payload) : payload;
+
         // Insert into merchant_requests
         const { data, error } = await supabaseAdmin
             .from('merchant_requests')
             .insert({
                 merchant_id: merchantId,
                 request_type: requestType,
-                payload: payload,
+                payload: storedPayload,
                 status: status,
                 notes: notes
             })
@@ -149,7 +153,7 @@ router.post('/submit', requireMerchantAuth, async (req, res) => {
             })();
         }
 
-        res.status(200).json({ success: true, request: data, autoVerified: status === 'APPROVED' });
+        res.status(200).json({ success: true, request: data ? { ...data, payload } : data, autoVerified: status === 'APPROVED' });
 
     } catch (err: any) {
         console.error('Submit request error:', err);
@@ -184,7 +188,7 @@ router.get('/latest/:merchantId', requireMerchantAuth, async (req, res) => {
         const { data, error } = await query.single();
 
         res.status(200).json({ 
-            data: error ? null : data,
+            data: error ? null : decryptRequestPayload(data),
             merchantStatus: merchant ? merchant.verification_status : 'UNVERIFIED'
         });
     } catch (err) {
@@ -211,7 +215,7 @@ router.get('/all/:merchantId', requireMerchantAuth, async (req, res) => {
         const { data, error } = await query;
 
         res.status(200).json({ 
-            requests: error ? [] : data
+            requests: error ? [] : (data || []).map(decryptRequestPayload)
         });
     } catch (err) {
         res.status(500).json({ error: 'Internal server error' });

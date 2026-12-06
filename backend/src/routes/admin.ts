@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
 import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin } from '../middleware/auth';
+import { decryptKycPayload, decryptRequestPayload } from '../utils/kycCrypto';
 
 const router = Router();
 
@@ -141,7 +142,7 @@ router.get('/requests', async (req, res) => {
         if (error) {
             return res.status(500).json({ error: 'Failed to fetch requests' });
         }
-        return res.status(200).json({ requests: data });
+        return res.status(200).json({ requests: (data || []).map(decryptRequestPayload) });
     } catch (err: any) {
         console.error('Fetch requests error:', err);
         return res.status(500).json({ error: 'Internal server error' });
@@ -167,7 +168,7 @@ router.get('/requests/history', async (req, res) => {
         if (error) {
             return res.status(500).json({ error: 'Failed to fetch request history' });
         }
-        return res.status(200).json({ requests: data });
+        return res.status(200).json({ requests: (data || []).map(decryptRequestPayload) });
     } catch (err: any) {
         console.error('Fetch request history error:', err);
         return res.status(500).json({ error: 'Internal server error' });
@@ -229,7 +230,7 @@ router.get('/merchants', async (req, res) => {
             const latestKyc = merchantKycs.length > 0 ? merchantKycs[merchantKycs.length - 1] : null;
             return {
                 ...m,
-                kyc_data: latestKyc ? latestKyc.payload?.data : null
+                kyc_data: latestKyc ? decryptKycPayload(latestKyc.payload)?.data : null
             };
         });
 
