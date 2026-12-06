@@ -28,7 +28,20 @@ const upload = multer({
   },
 });
 
-router.post('/', upload.single('file'), async (req, res) => {
+// > Bungkus Multer Agar Error Ukuran/Tipe File Mengembalikan JSON yang Jelas
+router.post('/', (req, res, next) => {
+  upload.single('file')(req, res, (err: any) => {
+    if (err) {
+      const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      const message =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Ukuran file melebihi batas maksimal 10MB.'
+          : err.message || 'File tidak valid.';
+      return res.status(status).json({ error: message });
+    }
+    next();
+  });
+}, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'No file provided' });

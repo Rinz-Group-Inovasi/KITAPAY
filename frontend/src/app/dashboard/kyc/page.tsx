@@ -133,9 +133,49 @@ export default function KYCPage() {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
+  // > Kompres Gambar Besar (e.g. Foto Kamera HP) Agar Cepat Diunggah & Lolos Batas Proxy
+  const compressImageForUpload = async (file: File): Promise<File> => {
+    if (!file.type.startsWith('image/') || file.size <= 700 * 1024) {
+      return file;
+    }
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new window.Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Image decode failed'));
+        el.src = objectUrl;
+      });
+      URL.revokeObjectURL(objectUrl);
+
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+      const width = Math.max(1, Math.round(img.naturalWidth * scale));
+      const height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.84)
+      );
+      if (!blob || blob.size >= file.size) return file;
+
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'dokumen';
+      return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+    } catch {
+      return file;
+    }
+  };
+
   const uploadToCloudinary = async (file: File) => {
+    const preparedFile = await compressImageForUpload(file);
     const data = new FormData();
-    data.append('file', file);
+    data.append('file', preparedFile);
 
     const res = await fetch(`${API_BASE_URL}/upload`, {
       method: 'POST',
@@ -144,8 +184,16 @@ export default function KYCPage() {
 
     if (!res.ok) {
       const errText = await res.text();
-      console.error("Upload error details:", errText);
-      throw new Error(`Gagal unggah gambar: ${errText}`);
+      console.error("Upload error details:", res.status, errText);
+      if (res.status === 413) {
+        throw new Error('Ukuran foto terlalu besar. Silakan pilih foto dengan ukuran lebih kecil.');
+      }
+      try {
+        const parsed = JSON.parse(errText);
+        throw new Error(parsed.error || 'Gagal mengunggah file. Silakan coba lagi.');
+      } catch {
+        throw new Error('Gagal mengunggah file. Silakan coba lagi.');
+      }
     }
     const json = await res.json();
     return json.secure_url;
@@ -153,6 +201,7 @@ export default function KYCPage() {
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'ktp' | 'nib' | 'selfie' | 'akta') => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (type === 'ktp') setUploadingKtp(true);
@@ -166,9 +215,9 @@ export default function KYCPage() {
       else if (type === 'nib') setNibUrl(url);
       else if (type === 'akta') setAktaUrl(url);
       else setSelfieUrl(url);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast.error('Gagal mengunggah file. Silakan coba lagi.');
+      toast.error(err?.message || 'Gagal mengunggah file. Silakan coba lagi.');
     } finally {
       if (type === 'ktp') setUploadingKtp(false);
       else if (type === 'nib') setUploadingNib(false);
