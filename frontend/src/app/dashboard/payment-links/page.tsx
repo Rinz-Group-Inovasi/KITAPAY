@@ -12,6 +12,7 @@ import { API_BASE_URL, fetcher, getClientMerchantId } from '@/lib/api';
 import { useAuth } from '@/components/AuthProvider';
 import { useToast } from '@/components/ToastProvider';
 import { useConfirm } from '@/components/ConfirmModalProvider';
+import { ImageCropModal } from '@/components/ImageCropModal';
 
 interface PaymentLinkItem {
   id: string;
@@ -111,6 +112,8 @@ export default function PaymentLinksPage() {
   const [customLinks, setCustomLinks] = useState<CustomLinkItem[]>([]);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
+  // > State File Target untuk Modal Crop Banner & Foto Profil KitaLink
+  const [cropTarget, setCropTarget] = useState<{ file: File; field: 'banner' | 'avatar' } | null>(null);
 
   useEffect(() => {
     if (data?.storeProfile) {
@@ -1029,7 +1032,8 @@ export default function PaymentLinksPage() {
                         className="hidden"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
-                          if (f) handleImageUpload(f, 'banner', setStoreBannerUrl);
+                          if (f) setCropTarget({ file: f, field: 'banner' });
+                          e.target.value = '';
                         }}
                       />
                     </label>
@@ -1055,7 +1059,8 @@ export default function PaymentLinksPage() {
                         className="hidden"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
-                          if (f) handleImageUpload(f, 'avatar', setStoreAvatarUrl);
+                          if (f) setCropTarget({ file: f, field: 'avatar' });
+                          e.target.value = '';
                         }}
                       />
                     </label>
@@ -2050,6 +2055,22 @@ export default function PaymentLinksPage() {
         </div>,
         document.body
       )}
+
+      {/* > Modal Crop Gambar Banner (2:1) & Foto Profil (1:1) KitaLink */}
+      <ImageCropModal
+        file={cropTarget?.file || null}
+        field={cropTarget?.field || 'avatar'}
+        onCancel={() => setCropTarget(null)}
+        onConfirm={(croppedFile) => {
+          const targetField = cropTarget?.field || 'avatar';
+          setCropTarget(null);
+          handleImageUpload(
+            croppedFile,
+            targetField,
+            targetField === 'banner' ? setStoreBannerUrl : setStoreAvatarUrl
+          );
+        }}
+      />
     </div>
   );
 }
