@@ -8,6 +8,7 @@ import { AuthProvider } from '@/components/AuthProvider';
 import { EnvProvider } from '@/components/EnvProvider';
 import { redirect } from 'next/navigation';
 import ProfileOnboarding from '@/components/ProfileOnboarding';
+import { PageTransition } from '@/components/MotionPrimitives';
 
 export default async function DashboardLayout({
   children,
@@ -33,11 +34,8 @@ export default async function DashboardLayout({
 
   const kycStatus = realUserMerchant?.verification_status || 'UNVERIFIED';
 
-  // 2. Enforce Sandbox if KYC is not VERIFIED
-  let isSandbox = cookieStore.get('kitapay_env')?.value === 'sandbox';
-  if (kycStatus !== 'VERIFIED') {
-    isSandbox = true;
-  }
+  // > Izinkan Mode Live untuk Merchant Non-KYC (Limit Bertingkat) dan Sandbox Opsional
+  const isSandbox = cookieStore.get('kitapay_env')?.value === 'sandbox';
 
   const merchantId = user.id;
 
@@ -54,7 +52,7 @@ export default async function DashboardLayout({
   return (
     <AuthProvider serverUser={user}>
       <EnvProvider isSandbox={isSandbox}>
-        <div className="flex min-h-screen bg-slate-50 font-sans">
+        <div className="flex min-h-screen bg-slate-50 font-sans overflow-x-hidden">
           <Sidebar isSandbox={isSandbox} />
           <div className="flex-1 flex flex-col min-w-0">
             {isSandbox && (
@@ -65,12 +63,12 @@ export default async function DashboardLayout({
             {/* Top Header */}
             <Topbar initialIsSandbox={isSandbox} kycStatus={kycStatus} defaultName={name} />
 
-            {/* Main Content Area */}
-            <main className="flex-1 p-8 relative">
+            {/* > Area Konten Utama dengan Padding Responsif Mobile-First & Ruang Bottom Nav */}
+            <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 relative">
               <ProfileOnboarding />
-              <div key={isSandbox ? 'sandbox' : 'live'}>
+              <PageTransition key={isSandbox ? 'sandbox' : 'live'}>
                 {children}
-              </div>
+              </PageTransition>
             </main>
           </div>
         </div>

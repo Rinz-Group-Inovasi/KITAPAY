@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { FileText, PaperPlaneRight, GridFour, DotsThree, X, CircleNotch, ShieldCheck, Code } from '@phosphor-icons/react';
+import React, { useState, useEffect, useRef } from 'react';
+import { FileText, PaperPlaneRight, GridFour, DotsThree, X, CircleNotch, ShieldCheck, Code, LinkSimple, WhatsappLogo, Bank, CaretRight } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { useRouter } from 'next/navigation';
@@ -12,6 +12,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { useEnv } from '@/components/EnvProvider';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { useToast } from '@/components/ToastProvider';
+import { CountUpNumber, GsapModal, useStaggerReveal } from '@/components/MotionPrimitives';
 
 const cn = (...inputs: (string | undefined | null | false)[]) => twMerge(clsx(inputs));
 
@@ -22,9 +23,10 @@ export default function DashboardPage() {
   const isSandbox = useEnv();
   const [isAddFundOpen, setIsAddFundOpen] = useState(false);
   const [isPayoutOpen, setIsPayoutOpen] = useState(false);
-  const [payoutType, setPayoutType] = useState<'SCHEDULED_FREE' | 'INSTANT_PAID'>('SCHEDULED_FREE');
+  const [payoutType, setPayoutType] = useState<'INSTANT_PAID'>('INSTANT_PAID');
   const [actionLoading, setActionLoading] = useState(false);
   const [showVerifiedBadge, setShowVerifiedBadge] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   
   const merchantId = user ? getClientMerchantId(user.id) : null;
   const env = isSandbox ? 'sandbox' : 'live';
@@ -47,7 +49,10 @@ export default function DashboardPage() {
   const uangMasuk = data?.uangMasuk || 0;
   const uangKeluar = data?.uangKeluar || 0;
   const kycStatus = data?.kycStatus || 'PENDING';
+  const nonKycLimits = data?.nonKycLimits || null;
   const transactions = data?.transactions || [];
+
+  useStaggerReveal(rootRef, [pageLoading]);
 
   useEffect(() => {
     if (data?.kycStatus === 'VERIFIED') {
@@ -170,45 +175,45 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div ref={rootRef} className="space-y-8 max-w-7xl mx-auto">
         
-        {/* Verification Status */}
+        {/* > Banner Ringkas Status Verifikasi (1 Bar Horizontal Klik ke /dashboard/kyc) */}
         {(kycStatus !== 'VERIFIED' || showVerifiedBadge) && (
-        <section>
-          <h2 className="text-lg font-semibold text-slate-800 mb-4">Status Verifikasi</h2>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between">
-             <div className="flex flex-col items-center flex-1">
-               {kycStatus === 'VERIFIED' ? (
-                 <>
-                   <div className="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center font-bold text-sm mb-2 shadow-sm">✓</div>
-                   <span className="text-sm font-medium text-slate-700">Terverifikasi</span>
-                 </>
-               ) : (
-                 <>
-                   <div className="w-8 h-8 rounded-full bg-yellow-400 text-yellow-900 flex items-center justify-center font-bold text-sm mb-2 shadow-sm">!</div>
-                   <span className="text-sm font-medium text-slate-700">Belum Terverifikasi (Sandbox Only)</span>
-                   <button onClick={() => router.push('/dashboard/kyc')} className={cn(
-                     "mt-3 text-xs px-4 py-1.5 rounded-full font-bold transition-colors",
-                     isSandbox ? "bg-orange-500 text-white hover:bg-orange-600" : "bg-[#00DDFD] text-slate-900 hover:bg-[#00c5e3]"
-                   )}>Verifikasi Sekarang</button>
-                 </>
-               )}
-             </div>
-          </div>
+        <section data-gsap-item>
+          {kycStatus === 'VERIFIED' ? (
+            <div className="bg-emerald-50 border border-emerald-200 px-4 py-3 rounded-2xl flex items-center gap-3">
+              <div className="w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold text-xs shrink-0">✓</div>
+              <span className="text-xs sm:text-sm font-semibold text-emerald-900">Akun Terverifikasi</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard/kyc')}
+              className="w-full text-left bg-amber-50 hover:bg-amber-100/80 active:scale-[0.99] border border-amber-200 px-4 py-3 rounded-2xl flex items-center justify-between gap-3 transition-all cursor-pointer group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-amber-400 text-amber-950 flex items-center justify-center font-bold text-xs shrink-0">!</div>
+                <p className="text-xs sm:text-sm font-semibold text-amber-950 truncate">
+                  Yuk, verifikasi KYC biar limit &amp; API Key kebuka semua
+                </p>
+              </div>
+              <CaretRight weight="bold" className="w-4 h-4 text-amber-700 group-hover:translate-x-0.5 transition-transform shrink-0" />
+            </button>
+          )}
         </section>
         )}
 
         {/* Ikhtisar (Balances & Stats) */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className={cn(
-            "p-6 rounded-3xl shadow-md border relative overflow-hidden",
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+          <div data-gsap-item className={cn(
+            "p-5 sm:p-6 rounded-3xl shadow-md border relative overflow-hidden sm:col-span-2 lg:col-span-1",
             isSandbox ? "bg-linear-to-br from-orange-500 to-orange-400 border-orange-400 text-white" : "bg-linear-to-br from-slate-900 to-slate-800 border-slate-800 text-white"
           )}>
             <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -translate-y-10 translate-x-10 blur-xl pointer-events-none" />
             <div className="relative">
               <p className="text-sm font-medium mb-2 opacity-80">{isSandbox ? 'Saldo Sandbox' : 'Saldo Aktif'}</p>
-              <h3 className="text-3xl font-black tracking-tight">
-                Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(Math.floor(balance))}
+              <h3 className="text-2xl sm:text-3xl font-black tracking-tight">
+                <CountUpNumber value={balance} />
               </h3>
               <p className="text-xs opacity-70 mt-3 font-medium flex items-center gap-1.5">
                  <ShieldCheck weight="fill" className="w-4 h-4" />
@@ -217,18 +222,18 @@ export default function DashboardPage() {
             </div>
           </div>
           
-          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col justify-center">
+          <div data-gsap-item className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col justify-center">
             <p className="text-sm text-slate-500 font-medium mb-2">Saldo Tertunda</p>
             <h3 className="text-2xl font-bold text-slate-800">
-              Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(Math.floor(pendingBalance))}
+              <CountUpNumber value={pendingBalance} />
             </h3>
-            <p className="text-xs text-slate-400 mt-2 font-medium">(Menunggu proses settlement H+1)</p>
+            <p className="text-xs text-slate-400 mt-2 font-medium">(Masuk ke saldo aktif besok lewat jam 12.00 WIB)</p>
           </div>
 
-          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col justify-center">
+          <div data-gsap-item className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col justify-center">
             <p className="text-sm text-slate-500 font-medium mb-2">Total Transaksi</p>
-            <h3 className="text-2xl font-bold text-slate-800">{new Intl.NumberFormat('id-ID').format(transactionCount)}</h3>
-            <p className="text-xs text-slate-400 mt-2 font-medium">(Total pembayaran sukses)</p>
+            <h3 className="text-2xl font-bold text-slate-800"><CountUpNumber value={transactionCount} prefix="" /></h3>
+            <p className="text-xs text-slate-400 mt-2 font-medium">(Semua pembayaran yang udah beres)</p>
           </div>
         </section>
 
@@ -239,8 +244,8 @@ export default function DashboardPage() {
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-slate-800 mb-1">Bebankan Biaya Layanan ke Pelanggan</h3>
-              <p className="text-xs text-slate-500">Jika aktif, pelanggan akan menanggung Biaya Layanan Platform (nominal yang Anda terima akan utuh).</p>
+              <h3 className="text-sm font-bold text-slate-800 mb-1">Pembeli bayar biaya layanan</h3>
+              <p className="text-xs text-slate-500">Kalau aktif, biaya layanan ditanggung pembeli. Uang yang kamu terima tetap utuh.</p>
             </div>
             <button 
               onClick={handleToggleFeeSetting}
@@ -257,79 +262,58 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Payout Options */}
+        {/* > Opsi Penarikan Dana Instan */}
         <section>
           <div className="flex items-center justify-between mb-4">
              <h2 className="text-lg font-semibold text-slate-800">Penarikan Dana</h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-             <div className={cn(
-               "p-6 rounded-2xl shadow-md border",
-               isSandbox ? "bg-linear-to-br from-orange-500 to-orange-400 text-white border-orange-500" : "bg-linear-to-br from-[#00DDFD] to-[#00c5e3] text-slate-900 border-[#00DDFD]"
-             )}>
-                <h3 className="text-lg font-bold mb-2">Penarikan Terjadwal (Gratis)</h3>
-                <p className="text-sm text-slate-800 mb-6 font-medium">Masuk antrean untuk hari Jumat. Dana akan sampai hari Sabtu. 0% Biaya Admin.</p>
-                <button 
-                  onClick={() => { setPayoutType('SCHEDULED_FREE'); setAmount(''); setIsPayoutOpen(true); }}
-                  className={cn(
-                    "bg-white px-6 py-2.5 rounded-xl text-sm font-bold hover:bg-slate-50 transition-colors w-full shadow-sm",
-                    isSandbox ? "text-orange-600" : "text-slate-900"
-                  )}>
-                  Tarik Dana Gratis
-                </button>
-             </div>
-             <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-                <div className="flex justify-between items-start mb-2">
-                   <h3 className="text-lg font-bold text-slate-800">Settlement Instan</h3>
-                   {tierData?.freeQuota?.remaining > 0 ? (
-                     <span className="bg-green-100 text-green-700 text-xs font-bold px-2 py-1 rounded-md">Gratis (Sisa {tierData.freeQuota.remaining}x)</span>
-                   ) : (
-                     <span className="bg-orange-100 text-orange-600 text-xs font-bold px-2 py-1 rounded-md">Biaya Rp 2.000</span>
-                   )}
-                </div>
-                <p className="text-sm text-slate-500 mb-6">Tersedia Senin–Jumat 09.00 – 20.00 WIB. Dana masuk seketika.</p>
-                <button 
-                  onClick={() => { setPayoutType('INSTANT_PAID'); setAmount(''); setIsPayoutOpen(true); }}
-                  className="bg-slate-900 text-white px-6 py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-colors w-full">
-                  Pindahkan Dana Instan
-                </button>
-             </div>
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2.5 mb-1.5">
+                <h3 className="text-lg font-bold text-slate-800">Penarikan Instan</h3>
+                <span className="bg-green-100 text-green-700 text-xs font-bold px-2 py-0.5 rounded-md">Gratis</span>
+              </div>
+              <p className="text-sm text-slate-500">Langsung cair ke Bank Jago, DANA, GoPay, atau SeaBank (Senin–Jumat, 09.00–20.00 WIB).</p>
+            </div>
+            <button
+              onClick={() => { setPayoutType('INSTANT_PAID'); setAmount(''); setIsPayoutOpen(true); }}
+              className="bg-slate-900 text-white px-6 py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-colors shrink-0">
+              Tarik Dana Instan
+            </button>
           </div>
         </section>
 
-        {/* Quick Links */}
+        {/* > Akses Cepat (Seimbang 2 Kolom di Mobile, 3 di Tablet, 6 di Desktop) */}
         <section>
           <h2 className="text-lg font-semibold text-slate-800 mb-4">Akses Cepat</h2>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 grid grid-cols-2 md:grid-cols-3 gap-4">
-            <div onClick={() => router.push('/dashboard/invoice')} className="flex flex-col items-center justify-center p-4 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors group">
-              <div className={cn(
-                "w-12 h-12 rounded-2xl flex items-center justify-center mb-3 transition-colors",
-                isSandbox ? "bg-orange-50 text-orange-500 group-hover:bg-orange-100" : "bg-[#00DDFD]/10 text-[#00b5d1] group-hover:bg-[#00DDFD]/20"
-              )}>
-                <FileText weight="duotone" className="w-6 h-6" />
-              </div>
-              <span className="text-xs font-medium text-slate-600">Buat Invoice</span>
-            </div>
-            
-            <div onClick={() => router.push('/dashboard/kyc')} className="flex flex-col items-center justify-center p-4 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors group">
-              <div className={cn(
-                "w-12 h-12 rounded-2xl flex items-center justify-center mb-3 transition-colors",
-                isSandbox ? "bg-orange-50 text-orange-500 group-hover:bg-orange-100" : "bg-[#00DDFD]/10 text-[#00b5d1] group-hover:bg-[#00DDFD]/20"
-              )}>
-                <ShieldCheck weight="duotone" className="w-6 h-6" />
-              </div>
-              <span className="text-xs font-medium text-slate-600">Verifikasi KYC</span>
-            </div>
-            
-            <div onClick={() => router.push('/dashboard/api-keys')} className="flex flex-col items-center justify-center p-4 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors group">
-              <div className={cn(
-                "w-12 h-12 rounded-2xl flex items-center justify-center mb-3 transition-colors",
-                isSandbox ? "bg-orange-50 text-orange-500 group-hover:bg-orange-100" : "bg-[#00DDFD]/10 text-[#00b5d1] group-hover:bg-[#00DDFD]/20"
-              )}>
-                <Code weight="duotone" className="w-6 h-6" />
-              </div>
-              <span className="text-xs font-medium text-slate-600">API & Integrasi</span>
-            </div>
+          <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+            {[
+              { label: 'Buat Invoice', href: '/dashboard/invoice', icon: FileText },
+              { label: 'KitaLink', href: '/dashboard/payment-links', icon: LinkSimple },
+              { label: 'KitaOrder WA', href: '/dashboard/kitaorder', icon: WhatsappLogo },
+              { label: 'Rekening Bank', href: '/dashboard/bank-accounts', icon: Bank },
+              { label: 'Verifikasi KYC', href: '/dashboard/kyc', icon: ShieldCheck },
+              { label: 'API & Integrasi', href: '/dashboard/api-keys', icon: Code },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.href}
+                  type="button"
+                  data-gsap-item
+                  onClick={() => router.push(item.href)}
+                  className="flex flex-col items-center justify-center p-3.5 sm:p-4 rounded-xl hover:bg-slate-50 active:scale-95 cursor-pointer transition-all group min-h-[96px]"
+                >
+                  <div className={cn(
+                    "w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center mb-2.5 transition-colors",
+                    isSandbox ? "bg-orange-50 text-orange-500 group-hover:bg-orange-100" : "bg-[#00DDFD]/10 text-[#00A8C6] group-hover:bg-[#00DDFD]/20"
+                  )}>
+                    <Icon weight="duotone" className="w-6 h-6" />
+                  </div>
+                  <span className="text-xs font-semibold text-slate-700 text-center">{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -342,7 +326,7 @@ export default function DashboardPage() {
                 <span>Saring</span>
              </button>
           </div>
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/50 border-b border-slate-100">
@@ -379,17 +363,15 @@ export default function DashboardPage() {
                   </tr>
                 ))}
                 {transactions.length === 0 && (
-                   <tr><td colSpan={5} className="py-4 text-center text-slate-500">Belum ada transaksi ditemukan</td></tr>
+                   <tr><td colSpan={5} className="py-4 text-center text-slate-500">Belum ada transaksi masuk, nih.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
         </section>
 
-      {/* Modals */}
-      {isAddFundOpen && (
-        <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-2xl p-6 w-100 shadow-xl relative">
+      {/* Modals dengan Animasi GSAP */}
+      <GsapModal isOpen={isAddFundOpen} onClose={() => setIsAddFundOpen(false)}>
             <button onClick={() => setIsAddFundOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X weight="bold" className="w-5 h-5"/></button>
             <h2 className="text-xl font-bold mb-4 text-black">Terima Pembayaran QRIS</h2>
             <form onSubmit={handleAddFund} className="space-y-4">
@@ -419,31 +401,21 @@ export default function DashboardPage() {
                  {actionLoading ? <CircleNotch weight="bold" className="w-5 h-5 animate-spin" /> : 'Buat Pembayaran QRIS'}
                </button>
             </form>
-          </div>
-        </div>
-      )}
+      </GsapModal>
 
-      {isPayoutOpen && (
-        <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-2xl p-6 w-100 shadow-xl relative">
+      <GsapModal isOpen={isPayoutOpen} onClose={() => setIsPayoutOpen(false)}>
             <button onClick={() => setIsPayoutOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X weight="bold" className="w-5 h-5"/></button>
-            <h2 className="text-xl font-bold mb-4 text-black">Tarik Dana {payoutType === 'INSTANT_PAID' ? 'Instan' : 'Terjadwal'}</h2>
+            <h2 className="text-xl font-bold mb-4 text-black">Tarik Dana Instan</h2>
             <form onSubmit={handleRequestPayout} className="space-y-4">
                <div>
                   <label className="block text-sm font-bold text-black mb-2">Nominal (Rp)</label>
-                  <input required type="number" min="25000" max="2000000" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Contoh: 50000" className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white placeholder-slate-500" />
-                  {payoutType === 'INSTANT_PAID' && (
-                    <div className="mt-2 text-xs text-slate-600">
-                      {tierData?.freeQuota?.remaining > 0 ? (
-                         <p className="text-green-600 font-medium mb-1">Bebas biaya layanan (Sisa {tierData.freeQuota.remaining} kuota bulan ini)</p>
-                      ) : (
-                         <p className="text-orange-600 font-medium mb-1">Biaya layanan Rp 2.000 (Otomatis dipotong dari saldo)</p>
-                      )}
-                      {Number(amount) > 0 && (
-                        <p>Nominal yang akan ditransfer ke rekening: <strong>Rp {new Intl.NumberFormat('id-ID').format(Number(amount) - (tierData?.freeQuota?.remaining > 0 ? 0 : 2000))}</strong></p>
-                      )}
-                    </div>
-                  )}
+                  <input required type="number" min="10000" max="2000000" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Contoh: 10000" className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white placeholder-slate-500" />
+                  <div className="mt-2 text-xs text-slate-600">
+                    <p className="text-green-600 font-medium mb-1">Gratis! Biaya admin Rp 0</p>
+                    {Number(amount) > 0 && (
+                      <p>Nominal yang akan ditransfer ke rekening: <strong>Rp {new Intl.NumberFormat('id-ID').format(Number(amount))}</strong></p>
+                    )}
+                  </div>
                </div>
                <div>
                   <label className="block text-sm font-bold text-black mb-2">Kode Bank</label>
@@ -461,9 +433,7 @@ export default function DashboardPage() {
                  {actionLoading ? <CircleNotch weight="bold" className="w-5 h-5 animate-spin" /> : 'Konfirmasi Penarikan'}
                </button>
             </form>
-          </div>
-        </div>
-      )}
+      </GsapModal>
 
     </div>
   );

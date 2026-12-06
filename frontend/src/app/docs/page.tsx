@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { API_BASE_URL } from '@/lib/api';
+import { supabase } from '@/lib/supabase/client';
 
 // Simple Icons
 import { SiJavascript, SiJson, SiCurl } from 'react-icons/si';
@@ -117,6 +118,23 @@ function CodeTabs({ tabs }: { tabs: { id: string; label: string; language: strin
 }
 
 export default function DocsPage() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  // > Deteksi Status Login untuk Menyesuaikan Navbar Halaman Panduan
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setIsLoggedIn(Boolean(data.session?.user));
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setIsLoggedIn(Boolean(session?.user));
+    });
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
   const scrollTo = (id: string) => {
     const el = document.getElementById(id);
     if (el) {
@@ -134,14 +152,49 @@ export default function DocsPage() {
       {/* Top Navigation */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-50">
         <div className="max-w-360 mx-auto px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 sm:gap-3 pr-3 sm:pr-4 sm:border-r border-slate-200">
+          <Link href={isLoggedIn ? '/dashboard' : '/'} className="flex items-center gap-2 sm:gap-3 pr-3 sm:pr-4 sm:border-r border-slate-200">
             <img src="/KitaPay Emblem.png" alt="KitaPay Emblem" className="h-8 sm:h-9 w-auto object-contain" />
           </Link>
-          <div className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-semibold">
-            <Link href="/pricing" className="text-slate-500 hover:text-slate-900 transition-colors">Biaya</Link>
-            <Link href="/docs" className="text-slate-900 transition-colors">Panduan</Link>
-            <Link href="/login" className="text-slate-500 hover:text-slate-900 transition-colors">Daftar/Login</Link>
+          <div className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm font-semibold">
+            {isLoggedIn ? (
+              <>
+                <Link href="/dashboard/api-keys" className="text-slate-500 hover:text-slate-900 transition-colors">API Keys</Link>
+                <Link
+                  href="/dashboard"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#00DDFD] hover:bg-[#00c5e3] text-slate-900 font-bold transition-colors"
+                >
+                  Dashboard
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href="/pricing" className="text-slate-500 hover:text-slate-900 transition-colors">Biaya</Link>
+                <Link href="/docs" className="text-slate-900 transition-colors">Panduan</Link>
+                <Link href="/login" className="text-slate-500 hover:text-slate-900 transition-colors">Daftar/Login</Link>
+              </>
+            )}
           </div>
+        </div>
+        {/* > Navigasi Bagian Ringkas Khusus Mobile */}
+        <div className="lg:hidden border-t border-slate-100 px-4 py-2 flex items-center gap-2 overflow-x-auto scrollbar-none">
+          {[
+            { id: 'introduction', label: 'Intro' },
+            { id: 'authentication', label: 'Auth' },
+            { id: 'errors', label: 'Errors' },
+            { id: 'create-payment', label: 'Create Payment' },
+            { id: 'get-payment', label: 'Retrieve' },
+            { id: 'snap-ui', label: 'Snap UI' },
+            { id: 'webhooks', label: 'Webhooks' },
+          ].map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() => scrollTo(sec.id)}
+              className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              {sec.label}
+            </button>
+          ))}
         </div>
       </header>
 

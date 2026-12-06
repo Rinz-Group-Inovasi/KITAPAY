@@ -11,6 +11,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { useEnv } from '@/components/EnvProvider';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { useToast } from '@/components/ToastProvider';
+import { GsapModal } from '@/components/MotionPrimitives';
 
 const cn = (...inputs: (string | undefined | null | false)[]) => twMerge(clsx(inputs));
 
@@ -237,10 +238,8 @@ export default function InvoicePage() {
         </div>
       </div>
 
-      {/* Create Modal */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-6 w-100 shadow-xl relative animate-in fade-in zoom-in duration-200">
+      {/* Create Modal dengan Animasi GSAP */}
+      <GsapModal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)}>
             <button onClick={() => setIsCreateOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X weight="bold" className="w-5 h-5"/></button>
             <h2 className="text-xl font-bold mb-4 text-black">Buat Invoice Baru</h2>
             
@@ -287,9 +286,7 @@ export default function InvoicePage() {
                   </button>
                </form>
             )}
-          </div>
-        </div>
-      )}
+      </GsapModal>
     </div>
   );
 }

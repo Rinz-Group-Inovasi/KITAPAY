@@ -189,7 +189,7 @@ export default function SnapPage() {
                         <span className="font-medium text-slate-800">Rp {new Intl.NumberFormat('id-ID').format(subtotal)}</span>
                       </div>
                       <div className="flex justify-between items-center text-slate-600">
-                        <span>Biaya Layanan</span>
+                        <span>Biaya Pemrosesan</span>
                         <span className="font-medium text-slate-800">Rp {new Intl.NumberFormat('id-ID').format(serviceFee)}</span>
                       </div>
                       <div className="pt-3 border-t border-slate-100 flex justify-between items-center font-bold">

@@ -24,17 +24,37 @@ interface BankAccount {
   status: 'VERIFIED' | 'PENDING' | 'REJECTED';
 }
 
+// > Daftar Bank & E-Wallet yang Didukung untuk Rekening Penarikan (Bank Jago, SeaBank, GoPay, DANA)
 const BANK_OPTIONS = [
   { id: 'bank-jago', name: 'Bank Jago', slug: 'jago', type: 'BANK' as const },
-  { id: 'bri', name: 'BRI - Bank Rakyat Indonesia', slug: 'bri', type: 'BANK' as const },
-  { id: 'bca', name: 'BCA - Bank Central Asia', slug: 'bca', type: 'BANK' as const },
+  { id: 'seabank', name: 'SeaBank', slug: 'seabank', type: 'BANK' as const },
   { id: 'gopay', name: 'GoPay', slug: 'gopay', type: 'EWALLET' as const },
   { id: 'dana', name: 'DANA', slug: 'dana', type: 'EWALLET' as const },
 ];
 
 const LogoSVG = ({ slug, className }: { slug: string, className?: string }) => {
+  const [svg, setSvg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve(getLogo(slug))
+      .then((res) => {
+        if (active && res?.svg) setSvg(res.svg);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [slug]);
+
+  if (svg) {
+    return (
+      <span
+        className={cn("inline-flex items-center justify-center shrink-0 [&>svg]:h-full [&>svg]:w-auto [&>svg]:max-w-full", className || "w-12 h-5")}
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+    );
+  }
   return (
-    <div className={cn("flex items-center justify-center", className || "w-12 h-6")}>
+    <div className={cn("flex items-center justify-center shrink-0", className || "w-12 h-6")}>
       <img src={`/logos/${slug}-logo.svg`} alt={slug} className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
     </div>
   );
@@ -203,8 +223,14 @@ export default function BankAccountsPage() {
       </div>
 
       {isAddOpen && (
-        <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl p-6 sm:p-8 animate-in fade-in zoom-in duration-200 max-h-[90vh] overflow-y-auto">
+        <div
+          data-lenis-prevent="true"
+          className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overscroll-contain"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="bg-white rounded-2xl shadow-xl w-full max-w-xl p-6 sm:p-8 animate-in fade-in zoom-in duration-200 max-h-[90vh] overflow-y-auto overscroll-contain"
+          >
             <div className="flex justify-between items-start mb-6 sticky top-0 bg-white z-10 pb-2">
               <h2 className="text-xl font-bold flex items-center gap-2 text-slate-800">
                 <Buildings weight="duotone" className="w-6 h-6 text-[#00DDFD]" />
@@ -236,7 +262,10 @@ export default function BankAccountsPage() {
                            leaveFrom="opacity-100"
                            leaveTo="opacity-0"
                          >
-                           <Listbox.Options className="absolute z-2000 mt-2 max-h-60 w-full overflow-auto rounded-xl bg-white py-2 text-base shadow-2xl ring-1 ring-black/5 focus:outline-none sm:text-sm">
+                           <Listbox.Options
+                             data-lenis-prevent="true"
+                             className="absolute z-2000 mt-2 max-h-60 w-full overflow-y-auto overscroll-contain rounded-xl bg-white py-2 text-base shadow-2xl ring-1 ring-black/5 focus:outline-none sm:text-sm"
+                           >
                              {BANK_OPTIONS.map((bank, bankIdx) => (
                                <Listbox.Option
                                  key={bankIdx}

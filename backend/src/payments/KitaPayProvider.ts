@@ -86,26 +86,36 @@ export class KitaPayProvider implements IPaymentProvider {
             const externalId = transactionData.order_id || orderId;
             const expiresAt = transactionData.expired_at || new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
-            const { data, error } = await supabaseAdmin
+            const insertPayload: Record<string, any> = {
+                merchant_id: request.merchantId,
+                external_id: externalId,
+                amount: grossAmount,
+                base_fee: baseFee,
+                kitapay_fee: kitapayFee,
+                total_deduction: totalDeduction,
+                net_amount: netAmount,
+                payment_method: request.paymentMethod || 'qris',
+                qris_string: qrisString,
+                status: 'PENDING',
+                customer_email: request.customerEmail,
+                customer_whatsapp: request.customerWhatsapp,
+                expires_at: expiresAt,
+                is_sandbox: isSandbox,
+                metadata: request.metadata || {}
+            };
+
+            let { data, error } = await supabaseAdmin
                 .from('transactions')
-                .insert({
-                    merchant_id: request.merchantId,
-                    external_id: externalId,
-                    amount: grossAmount,
-                    base_fee: baseFee,
-                    kitapay_fee: kitapayFee,
-                    total_deduction: totalDeduction,
-                    net_amount: netAmount,
-                    payment_method: request.paymentMethod || 'qris',
-                    qris_string: qrisString,
-                    status: 'PENDING',
-                    customer_email: request.customerEmail,
-                    customer_whatsapp: request.customerWhatsapp,
-                    expires_at: expiresAt,
-                    is_sandbox: isSandbox,
-                })
+                .insert(insertPayload)
                 .select('id')
                 .single();
+
+            if (error && error.message?.includes('metadata')) {
+                delete insertPayload.metadata;
+                const retry = await supabaseAdmin.from('transactions').insert(insertPayload).select('id').single();
+                data = retry.data;
+                error = retry.error;
+            }
 
             if (error || !data) {
                 throw new Error('Failed to create transaction in DB: ' + error?.message);
@@ -136,17 +146,15 @@ export class KitaPayProvider implements IPaymentProvider {
 
     async requestPayout(request: PayoutRequest): Promise<PayoutResponse> {
         try {
-            if (request.amount < 25000) {
-                throw new Error('Minimal penarikan adalah Rp 25.000');
+            if (request.amount < 10000) {
+                throw new Error('Minimal penarikan adalah Rp 10.000');
             }
             if (request.amount > 2000000) {
                 throw new Error('Maksimal penarikan adalah Rp 2.000.000 per transaksi');
             }
 
-            let fee = 0;
-            if (request.payoutType === 'INSTANT_PAID') {
-                fee = 2000;
-            }
+            // > Penarikan Instan Gratis (Rp 0)
+            const fee = 0;
 
             const netPayout = request.amount - fee;
 

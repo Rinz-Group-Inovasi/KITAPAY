@@ -2,46 +2,17 @@ import { Router, Request, Response } from 'express';
 import { KitaPayProvider } from '../payments/KitaPayProvider';
 import { PayoutRequest } from '../payments/types';
 import { supabaseAdmin } from '../supabase';
+import { requireMerchantOrApiKey, AuthenticatedRequest } from '../middleware/auth';
+import { NON_KYC_LIMITS, isAllowedPayoutBank, getMerchantMonthlyUsage } from '../utils/kycLimits';
 
 const router = Router();
 
-router.post('/request', async (req: Request, res: Response): Promise<any> => {
+router.post('/request', requireMerchantOrApiKey, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         let body: Partial<PayoutRequest> & { isSandbox?: boolean } = req.body;
         const { amount, payoutType, bankCode, accountNumber, accountName } = body;
-        let merchantId = body.merchantId;
-        let isSandbox = req.query.env === 'sandbox';
-
-        // Check for API Key in headers (Authorization: Bearer <key> or x-api-key: <key>)
-        const authHeader = req.headers.authorization;
-        const apiKeyHeader = req.headers['x-api-key'];
-        const providedKey = (authHeader && authHeader.startsWith('Bearer ')) 
-            ? authHeader.split(' ')[1] 
-            : (apiKeyHeader as string);
-
-        if (providedKey) {
-            // Find merchant by API key
-            const isLiveKey = providedKey.startsWith('sk_live_');
-            const isTestKey = providedKey.startsWith('sk_test_');
-            
-            if (isLiveKey || isTestKey) {
-                const searchColumn = isLiveKey ? 'live_secret_key' : 'sandbox_secret_key';
-                const { data: authMerchant } = await supabaseAdmin
-                    .from('merchants')
-                    .select('id')
-                    .eq(searchColumn, providedKey)
-                    .single();
-                    
-                if (!authMerchant) {
-                    return res.status(401).json({ error: 'Invalid API Key' });
-                }
-                
-                merchantId = authMerchant.id;
-                isSandbox = isTestKey;
-            } else {
-                return res.status(401).json({ error: 'Invalid API Key format' });
-            }
-        }
+        const merchantId = req.authMerchantId!;
+        const isSandbox = req.authIsSandbox ?? (req.query.env === 'sandbox');
 
         if (!merchantId || !amount || !payoutType || !bankCode || !accountNumber || !accountName) {
             return res.status(400).json({ error: 'Missing required fields' });
@@ -66,106 +37,61 @@ router.post('/request', async (req: Request, res: Response): Promise<any> => {
             return res.status(400).json({ error: 'Penarikan hanya dapat dilakukan antara pukul 09.00 hingga 20.00 WIB.' });
         }
 
-        if (payoutType === 'SCHEDULED_FREE' && currentWibDay !== 5) {
-            return res.status(400).json({ error: 'Penarikan Terjadwal hanya dapat dilakukan pada hari Jumat.' });
+        // > Hanya Mendukung Penarikan Instan (Penarikan Terjadwal Dinonaktifkan)
+        if (payoutType !== 'INSTANT_PAID') {
+            return res.status(400).json({ error: 'Penarikan terjadwal sudah tidak tersedia. Silakan gunakan penarikan instan.' });
         }
 
-        // KYC Check
+        // > Validasi Rekening Tujuan (Hanya Bank Jago, DANA, GoPay, dan SeaBank untuk Seluruh Merchant)
+        if (!isAllowedPayoutBank(bankCode)) {
+            return res.status(403).json({
+                error: 'Penarikan saat ini hanya mendukung tujuan Bank Jago, DANA, GoPay, atau SeaBank.'
+            });
+        }
+
+        // > Validasi Status Merchant & Limit Penarikan Bulanan Non-KYC (Maks Rp 500rb/bln)
         const { data: merchant } = await supabaseAdmin.from('merchants').select('verification_status, available_balance, sandbox_balance').eq('id', merchantId).single();
         if (!merchant) {
             return res.status(404).json({ error: 'Merchant not found' });
         }
+        if (merchant.verification_status === 'BANNED' || merchant.verification_status === 'SUSPENDED') {
+            return res.status(403).json({ error: 'Akun merchant ini sedang ditangguhkan.' });
+        }
         if (!isSandbox && merchant.verification_status !== 'VERIFIED') {
-            return res.status(403).json({ error: 'Akun Anda belum terverifikasi (Unverified). Silakan lengkapi KYC untuk dapat melakukan penarikan dana.' });
-        }
-
-
-        if (payoutType !== 'SCHEDULED_FREE' && payoutType !== 'INSTANT_PAID') {
-            return res.status(400).json({ error: 'Invalid payout type' });
-        }
-
-        // --- Calculate Free Quota & Jago Discount ---
-        let fee = payoutType === 'INSTANT_PAID' ? 2000 : 0;
-        let usedFreeQuota = false;
-        
-        if (payoutType === 'INSTANT_PAID') {
-            const now = new Date();
-            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-
-            // Count Used Quota from merchant_requests this month
-            const { data: requests } = await supabaseAdmin
-                .from('merchant_requests')
-                .select('payload')
-                .eq('merchant_id', merchantId)
-                .eq('request_type', 'WITHDRAWAL')
-                .gte('created_at', startOfMonth);
-
-            const isJagoCode = (code?: string) => {
-                const upper = (code || '').toUpperCase();
-                return upper.includes('JAGO') || upper.includes('ARTOS');
-            };
-
-            if (isJagoCode(bankCode)) {
-                let usedJagoQuota = 0;
-                if (requests) {
-                    usedJagoQuota = requests.filter(req => {
-                        const p = req.payload as any;
-                        return p.payoutType === 'INSTANT_PAID' && p.fee === 0 && isJagoCode(p.bankCode);
-                    }).length;
-                }
-
-                if (usedJagoQuota < 3) {
-                    fee = 0; // Free for first 3x per month
-                    usedFreeQuota = true;
-                } else {
-                    fee = 2000; // Subsequent withdrawals Rp 2.000
-                }
-            } else {
-                // Count Tx for tier quota
-                const { count: txCount } = await supabaseAdmin
-                    .from('transactions')
-                    .select('*', { count: 'exact', head: true })
-                    .eq('merchant_id', merchantId)
-                    .eq('is_sandbox', isSandbox)
-                    .gte('created_at', startOfMonth)
-                    .in('status', ['PAID', 'COMPLETED']);
-                    
-                const c = txCount || 0;
-                let maxQuota = 1; // Rookie
-                if (c >= 1400) maxQuota = 15; // Platinum
-                else if (c >= 700) maxQuota = 10; // Gold
-                else if (c >= 350) maxQuota = 5; // Silver
-
-                let usedQuota = 0;
-                if (requests) {
-                    usedQuota = requests.filter(req => {
-                        const p = req.payload as any;
-                        return p.payoutType === 'INSTANT_PAID' && p.fee === 0 && !isJagoCode(p.bankCode);
-                    }).length;
-                }
-
-                if (usedQuota < maxQuota) {
-                    fee = 0; // Free!
-                    usedFreeQuota = true;
-                }
+            const { monthlyPayoutUsed } = await getMerchantMonthlyUsage(merchantId);
+            if (monthlyPayoutUsed + amount > NON_KYC_LIMITS.monthlyPayoutMax) {
+                const remaining = Math.max(0, NON_KYC_LIMITS.monthlyPayoutMax - monthlyPayoutUsed);
+                return res.status(403).json({
+                    error: `Limit penarikan bulanan Non-KYC (Rp ${NON_KYC_LIMITS.monthlyPayoutMax.toLocaleString('id-ID')}) tercapai. Sisa kuota: Rp ${remaining.toLocaleString('id-ID')}. Verifikasi KYC untuk penarikan tanpa batas.`
+                });
             }
         }
 
-        // 1. Deduct balance immediately (Escrow)
+
+        // > Penarikan Instan Gratis untuk Seluruh Merchant
+        const fee = 0;
+        const usedFreeQuota = false;
+
+        // 1. Deduct balance atomically (optimistic concurrency lock against TOCTOU)
         const totalDeduction = amount; // Fee is deducted from the nominal amount on frontend side
         const payoutReceived = amount - fee;
+        const balanceCol = isSandbox ? 'sandbox_balance' : 'available_balance';
+        const currentBalance = Number((isSandbox ? merchant.sandbox_balance : merchant.available_balance) || 0);
 
-        if (merchant.available_balance < totalDeduction) {
+        if (currentBalance < totalDeduction) {
             return res.status(400).json({ error: 'Saldo tidak mencukupi untuk penarikan ini.' });
         }
 
-        const { error: deductError } = await supabaseAdmin
+        const { data: deductedRows, error: deductError } = await supabaseAdmin
             .from('merchants')
-            .update({ available_balance: merchant.available_balance - totalDeduction })
-            .eq('id', merchantId);
+            .update({ [balanceCol]: currentBalance - totalDeduction })
+            .eq('id', merchantId)
+            .eq(balanceCol, currentBalance)
+            .gte(balanceCol, totalDeduction)
+            .select('id');
 
-        if (deductError) {
-            return res.status(500).json({ error: 'Gagal memotong saldo' });
+        if (deductError || !deductedRows || deductedRows.length === 0) {
+            return res.status(409).json({ error: 'Saldo berubah atau tidak mencukupi. Silakan coba lagi.' });
         }
 
         // 2. Create merchant_request for WITHDRAWAL

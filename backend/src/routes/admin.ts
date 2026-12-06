@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
+import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin } from '../middleware/auth';
 
 const router = Router();
 
@@ -38,16 +39,17 @@ router.post('/claim', async (req, res) => {
             return res.status(403).json({ error: 'Admin account has already been claimed' });
         }
         
-        // Claim it
+        // Claim it (simpan password ter-hash dengan scrypt)
         const { data, error: insertError } = await supabaseAdmin
             .from('admin_users')
-            .insert({ email, password_hash: password })
+            .insert({ email, password_hash: hashAdminPassword(password) })
             .select('id, email')
             .single();
             
         if (insertError) throw insertError;
         
-        return res.status(200).json({ success: true, admin: { id: data.id, email: data.email, role: 'SUPER_ADMIN' } });
+        const admin = { id: data.id, email: data.email, role: 'SUPER_ADMIN' };
+        return res.status(200).json({ success: true, admin, token: signAdminToken(admin) });
     } catch (err: any) {
         console.error('Admin claim error:', err);
         return res.status(500).json({ error: 'Internal server error' });
@@ -66,18 +68,59 @@ router.post('/login', async (req, res) => {
             .eq('email', email)
             .single();
 
-        if (error || !data || data.password_hash !== password) {
+        if (error || !data || !verifyAdminPassword(String(password || ''), data.password_hash)) {
             return res.status(401).json({ error: 'Invalid credentials' });
         }
         
         // First user to claim or designated superadmin email is SUPER_ADMIN
-        const role = 'SUPER_ADMIN'; 
-        return res.status(200).json({ success: true, admin: { id: data.id, email: data.email, role } });
+        const admin = { id: data.id, email: data.email, role: 'SUPER_ADMIN' };
+        return res.status(200).json({ success: true, admin, token: signAdminToken(admin) });
     } catch (err: any) {
         console.error('Admin login error:', err);
         return res.status(500).json({ error: 'Internal server error' });
     }
 });
+
+// 1.3 Admin Login via Google OAuth (verifies Supabase JWT server-side)
+router.post('/google-login', async (req, res) => {
+    try {
+        const { accessToken } = req.body || {};
+        if (!accessToken) {
+            return res.status(400).json({ error: 'Access token wajib diisi' });
+        }
+
+        const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(accessToken);
+        const verifiedEmail = userData?.user?.email?.toLowerCase();
+        if (authError || !verifiedEmail) {
+            return res.status(401).json({ error: 'Sesi Google tidak valid atau kedaluwarsa' });
+        }
+
+        const { data: adminRow, error: adminErr } = await supabaseAdmin
+            .from('admin_users')
+            .select('id, email')
+            .ilike('email', verifiedEmail)
+            .maybeSingle();
+
+        if (adminErr || !adminRow) {
+            return res.status(403).json({
+                error: `Email ${verifiedEmail} tidak terdaftar sebagai Admin KitaPay.`
+            });
+        }
+
+        const admin = { id: adminRow.id, email: adminRow.email, role: 'SUPER_ADMIN' };
+        return res.status(200).json({
+            success: true,
+            admin,
+            token: signAdminToken(admin)
+        });
+    } catch (err: any) {
+        console.error('Admin Google login error:', err);
+        return res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// > Wajib Autentikasi Admin untuk Seluruh Endpoint Operasional Admin di Bawah Ini
+router.use(requireAdmin);
 
 // 2. Fetch Pending Requests
 router.get('/requests', async (req, res) => {
@@ -91,6 +134,7 @@ router.get('/requests', async (req, res) => {
                     email
                 )
             `)
+            .in('request_type', ['KYC', 'PROFILE_EDIT', 'BANK_ACCOUNT_ADD', 'WITHDRAWAL'])
             .eq('status', 'PENDING')
             .order('created_at', { ascending: true });
 
@@ -116,6 +160,7 @@ router.get('/requests/history', async (req, res) => {
                     email
                 )
             `)
+            .in('request_type', ['KYC', 'PROFILE_EDIT', 'BANK_ACCOUNT_ADD', 'WITHDRAWAL'])
             .neq('status', 'PENDING')
             .order('updated_at', { ascending: false });
 

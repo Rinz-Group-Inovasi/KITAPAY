@@ -143,7 +143,7 @@ export default function CheckoutPage() {
                     <span className="font-medium text-slate-700">Rp {new Intl.NumberFormat('id-ID').format(transaction.net_amount || transaction.amount)}</span>
                   </div>
                   <div className="flex justify-between items-center text-slate-500">
-                    <span>Biaya Layanan</span>
+                    <span>Biaya Pemrosesan</span>
                     <span className="font-medium text-slate-700">Rp {new Intl.NumberFormat('id-ID').format(transaction.total_deduction || 0)}</span>
                   </div>
                 </div>

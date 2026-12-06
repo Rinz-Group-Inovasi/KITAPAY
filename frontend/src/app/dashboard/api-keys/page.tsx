@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Key, Copy, Check, Warning, Eye, EyeSlash, ArrowsClockwise } from '@phosphor-icons/react';
+import { Key, Copy, Check, Warning, Eye, EyeSlash, ArrowsClockwise, Code, Lightning, CircleNotch } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -24,6 +24,10 @@ export default function ApiKeysPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showLiveSecret, setShowLiveSecret] = useState(false);
   const [showTestSecret, setShowTestSecret] = useState(false);
+  const [activeTab, setActiveTab] = useState<'keys' | 'quick-start'>('keys');
+  const [embedAmount, setEmbedAmount] = useState('50000');
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [webhookTestResult, setWebhookTestResult] = useState<{ status: number; targetUrl: string; body: string } | null>(null);
   
   const { data, isLoading: loading, mutate } = useSWR(
     user ? `${API_BASE_URL}/merchant/api-keys/${user.id}` : null,
@@ -32,6 +36,7 @@ export default function ApiKeysPage() {
 
   const [liveSecretKey, setLiveSecretKey] = useState<string | null>(null);
   const [sandboxSecretKey, setSandboxSecretKey] = useState<string | null>(null);
+  const isVerified = data?.kycStatus === 'VERIFIED';
 
   useEffect(() => {
     if (data) {
@@ -183,14 +188,159 @@ export default function ApiKeysPage() {
   return (
     <div className="space-y-8 max-w-4xl mx-auto">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-          <Key weight="duotone" className="w-6 h-6 text-[#00DDFD]" />
-          API Keys
-        </h1>
-        <p className="text-slate-500 text-sm mt-1">Kelola kredensial API Anda untuk mengakses layanan KitaPay.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+            <Key weight="duotone" className="w-6 h-6 text-[#00DDFD]" />
+            API Keys &amp; Integrasi
+          </h1>
+          <p className="text-slate-500 text-sm mt-1">Atur API Key atau pasang tombol bayar instan di website kamu.</p>
+        </div>
+
+        <div className="inline-flex bg-slate-100 p-1 rounded-xl shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('keys')}
+            className={cn(
+              'px-4 py-2 rounded-lg text-xs font-bold transition-colors',
+              activeTab === 'keys' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            API Keys
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('quick-start')}
+            className={cn(
+              'px-4 py-2 rounded-lg text-xs font-bold transition-colors',
+              activeTab === 'quick-start' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            Integrasi Cepat (Copy-Paste)
+          </button>
+        </div>
       </div>
 
+      {activeTab === 'quick-start' ? (
+        <div className="space-y-6">
+          {/* 3-Baris Embed Button Generator */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div>
+                <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                  <Code weight="duotone" className="w-5 h-5 text-[#00DDFD]" />
+                  <span>Embed Button Instan (3 Baris Kode)</span>
+                </h2>
+                <p className="text-sm text-slate-500 mt-0.5">
+                  Tempel kode di bawah ke halaman HTML / landing page Anda untuk menampilkan tombol &ldquo;Bayar Instan via KitaPay&rdquo;.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500">Nominal (Rp):</span>
+                <input
+                  type="number"
+                  min={1000}
+                  value={embedAmount}
+                  onChange={(e) => setEmbedAmount(e.target.value)}
+                  className="w-28 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-800"
+                />
+              </div>
+            </div>
+
+            {(() => {
+              const clientId = user?.id || 'YOUR_CLIENT_ID';
+              const snippet =
+                `<button id="kitapay-pay-btn" data-client-id="${clientId}" data-amount="${Number(embedAmount) || 50000}" style="background:#0f172a;color:#fff;padding:12px 20px;border-radius:12px;font-weight:700;border:none;cursor:pointer;">Bayar Instan via KitaPay</button>\n` +
+                `<script src="https://kitapay.rinzgroup.web.id/snap/embed.js" defer></script>`;
+              return (
+                <div className="space-y-3">
+                  <pre className="bg-slate-900 text-slate-100 rounded-xl p-4 text-xs overflow-x-auto font-mono leading-relaxed">
+                    {snippet}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(snippet, 'embed_snippet')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+                  >
+                    {copiedKey === 'embed_snippet' ? <Check weight="bold" className="w-4 h-4 text-emerald-400" /> : <Copy weight="bold" className="w-4 h-4" />}
+                    <span>{copiedKey === 'embed_snippet' ? 'Kode Tersalin!' : 'Salin Kode Embed'}</span>
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Sandbox Webhook Simulator */}
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4 flex-wrap">
+              <div>
+                <h2 className="font-bold text-slate-900 flex items-center gap-2">
+                  <Lightning weight="fill" className="w-5 h-5 text-orange-500" />
+                  <span>Test Webhook / Simulasi Bayar Sukses</span>
+                </h2>
+                <p className="text-sm text-slate-500 mt-0.5">
+                  Kirim callback webhook <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded">PAID</code> simulasi ke server Anda dalam 1 klik tanpa scan QRIS manual.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!isSandbox || testingWebhook || !user}
+                onClick={async () => {
+                  if (!user) return;
+                  setTestingWebhook(true);
+                  setWebhookTestResult(null);
+                  try {
+                    const res = await fetch(`${API_BASE_URL}/webhooks/sandbox-test`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ merchantId: user.id, amount: Number(embedAmount) || 25000 })
+                    });
+                    const json = await res.json();
+                    if (!res.ok) throw new Error(json.error || 'Gagal mengirim simulasi webhook');
+                    setWebhookTestResult({
+                      status: json.responseStatus,
+                      targetUrl: json.targetUrl,
+                      body: json.responseBody || ''
+                    });
+                    toast.success(`Simulasi webhook terkirim (HTTP ${json.responseStatus})`);
+                  } catch (err: any) {
+                    toast.error(err.message || 'Gagal menjalankan simulasi webhook');
+                  } finally {
+                    setTestingWebhook(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {testingWebhook ? <CircleNotch className="w-4 h-4 animate-spin" /> : <Lightning weight="bold" className="w-4 h-4" />}
+                <span>Test Webhook / Simulasi Bayar Sukses</span>
+              </button>
+            </div>
+
+            {!isSandbox && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
+                Aktifkan toggle <strong>Sandbox</strong> di header dashboard untuk menggunakan simulator webhook ini.
+              </p>
+            )}
+
+            {webhookTestResult && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs space-y-1">
+                <p className="font-bold text-slate-800">
+                  Target: <span className="font-mono font-normal">{webhookTestResult.targetUrl}</span>
+                </p>
+                <p className="font-bold text-slate-800">
+                  HTTP Status: <span className={webhookTestResult.status >= 200 && webhookTestResult.status < 300 ? 'text-emerald-600' : 'text-rose-600'}>{webhookTestResult.status}</span>
+                </p>
+                {webhookTestResult.body && (
+                  <pre className="bg-white border border-slate-200 rounded-lg p-2.5 mt-2 overflow-x-auto text-slate-700">
+                    {webhookTestResult.body}
+                  </pre>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Warning Banner */}
       <div className="bg-orange-50 border border-orange-200 p-4 rounded-2xl flex items-start space-x-3">
         <Warning weight="duotone" className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
@@ -199,6 +349,24 @@ export default function ApiKeysPage() {
           <p className="text-sm text-orange-700 mt-1">Jangan pernah membagikan Secret Key Anda atau mengeksposnya pada kode frontend. Simpan Secret Key dengan aman di server Anda. Public Key aman digunakan di frontend.</p>
         </div>
       </div>
+
+      {/* > Banner Wajib KYC untuk Penggunaan API Key */}
+      {!isVerified && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Warning weight="fill" className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <p className="text-sm text-amber-900 font-medium">
+              <strong>API Key masih terkunci.</strong> Yuk, verifikasi KYC dulu biar kamu bisa bikin dan pakai API Key.
+            </p>
+          </div>
+          <a
+            href="/dashboard/kyc"
+            className="shrink-0 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 transition-colors"
+          >
+            Lengkapi KYC
+          </a>
+        </div>
+      )}
 
       <div className="space-y-6">
         {/* Live Environment */}
@@ -235,9 +403,10 @@ export default function ApiKeysPage() {
                     )}
                     {k.canGenerate && (
                       <button 
+                        disabled={!isVerified}
                         onClick={() => generateKey('live')}
-                        className="bg-slate-50 border border-y-slate-200 border-x-0 px-3 py-3 text-orange-500 hover:text-orange-600 transition-colors border-l"
-                        title="Generate / Reset Key"
+                        className="bg-slate-50 border border-y-slate-200 border-x-0 px-3 py-3 text-orange-500 hover:text-orange-600 transition-colors border-l disabled:opacity-40 disabled:cursor-not-allowed"
+                        title={isVerified ? 'Generate / Reset Key' : 'Wajib KYC untuk membuat API Key'}
                       >
                         <ArrowsClockwise weight="bold" className="w-4 h-4" />
                       </button>
@@ -295,9 +464,10 @@ export default function ApiKeysPage() {
                   )}
                   {k.canGenerate && (
                     <button 
+                      disabled={!isVerified}
                       onClick={() => generateKey('sandbox')}
-                      className="bg-slate-50 border border-y-slate-200 border-x-0 px-3 py-3 text-orange-500 hover:text-orange-600 transition-colors border-l"
-                      title="Generate / Reset Key"
+                      className="bg-slate-50 border border-y-slate-200 border-x-0 px-3 py-3 text-orange-500 hover:text-orange-600 transition-colors border-l disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={isVerified ? 'Generate / Reset Key' : 'Wajib KYC untuk membuat API Key'}
                     >
                       <ArrowsClockwise weight="bold" className="w-4 h-4" />
                     </button>
@@ -321,6 +491,8 @@ export default function ApiKeysPage() {
         </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

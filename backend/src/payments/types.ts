@@ -6,6 +6,7 @@ export interface PaymentRequest {
     paymentMethod: string;
     referenceId?: string;
     chargeFeeToCustomer?: boolean;
+    metadata?: Record<string, any>;
 }
 
 export interface PaymentResponse {

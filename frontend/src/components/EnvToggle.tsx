@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useTransition } from 'react';
+import React, { useState, useEffect, useTransition, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import gsap from 'gsap';
 import { PageSkeleton } from './PageSkeleton';
 import { useToast } from '@/components/ToastProvider';
+import { prefersReducedMotion } from '@/components/MotionPrimitives';
 
 export function EnvToggle({ initialIsSandbox, kycStatus }: { initialIsSandbox: boolean, kycStatus?: string }) {
   const [isSandbox, setIsSandbox] = useState(initialIsSandbox);
@@ -11,6 +13,13 @@ export function EnvToggle({ initialIsSandbox, kycStatus }: { initialIsSandbox: b
   const [showSkeleton, setShowSkeleton] = useState(false);
   const router = useRouter();
   const toast = useToast();
+  const toggleGroupRef = useRef<HTMLDivElement>(null);
+
+  // > Efek Sentuh Halus Saat Berpindah Mode Live / Sandbox
+  const animateSwitch = (el: HTMLElement | null) => {
+    if (!el || prefersReducedMotion()) return;
+    gsap.fromTo(el, { scale: 0.94 }, { scale: 1, duration: 0.25, ease: 'back.out(2)', clearProps: 'transform' });
+  };
 
   useEffect(() => {
     const handleEnvLoaded = () => setShowSkeleton(false);
@@ -19,11 +28,7 @@ export function EnvToggle({ initialIsSandbox, kycStatus }: { initialIsSandbox: b
   }, []);
 
   const toggleEnv = (targetMode: 'live' | 'sandbox') => {
-    if (targetMode === 'live' && kycStatus && kycStatus !== 'VERIFIED') {
-      toast.error('Selesaikan verifikasi KYC terlebih dahulu untuk mengakses mode Live.');
-      return;
-    }
-    
+    // > Izinkan Seluruh Merchant (Termasuk Non-KYC) Berpindah ke Mode Live
     const newValue = targetMode === 'sandbox';
     if (isSandbox === newValue) return;
 
@@ -45,19 +50,19 @@ export function EnvToggle({ initialIsSandbox, kycStatus }: { initialIsSandbox: b
 
   return (
     <>
-      <div className="flex items-center space-x-3 bg-slate-100 rounded-full p-1 border border-slate-200">
+      <div ref={toggleGroupRef} className="flex items-center space-x-3 bg-slate-100 rounded-full p-1 border border-slate-200">
         <button
-          onClick={() => toggleEnv('live')}
+          onClick={(e) => { animateSwitch(e.currentTarget); toggleEnv('live'); }}
           disabled={isTransitioning}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
             !isSandbox ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500 hover:text-slate-700'
-          } ${kycStatus !== 'VERIFIED' && isSandbox ? 'opacity-50 cursor-not-allowed' : ''} ${isTransitioning ? 'opacity-50 cursor-wait' : ''}`}
-          title={kycStatus !== 'VERIFIED' ? 'Selesaikan KYC untuk mode Live' : 'Pindah ke mode Live'}
+          } ${isTransitioning ? 'opacity-50 cursor-wait' : ''}`}
+          title="Pindah ke mode Live"
         >
           Live
         </button>
         <button
-          onClick={() => toggleEnv('sandbox')}
+          onClick={(e) => { animateSwitch(e.currentTarget); toggleEnv('sandbox'); }}
           disabled={isTransitioning}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
             isSandbox ? 'bg-yellow-400 text-yellow-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'

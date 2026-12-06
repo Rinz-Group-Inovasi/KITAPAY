@@ -9,6 +9,12 @@ import { twMerge } from 'tailwind-merge';
 
 const cn = (...inputs: (string | undefined | null | false)[]) => twMerge(clsx(inputs));
 
+import { API_BASE_URL, installApiAuthFetch } from '@/lib/api';
+
+if (typeof window !== 'undefined') {
+  installApiAuthFetch();
+}
+
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -23,7 +29,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
 
     const adminSessionStr = localStorage.getItem('kitapay_admin_session');
-    if (!adminSessionStr) {
+    const adminToken = localStorage.getItem('kitapay_admin_token');
+    if (!adminSessionStr || !adminToken) {
+      localStorage.removeItem('kitapay_admin_session');
+      localStorage.removeItem('kitapay_admin_token');
       router.push('/admin/login');
     } else {
       try {
@@ -39,6 +48,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const handleLogout = () => {
     localStorage.removeItem('kitapay_admin_session');
+    localStorage.removeItem('kitapay_admin_token');
     router.push('/admin/login');
   };
 

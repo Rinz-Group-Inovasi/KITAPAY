@@ -1,12 +1,15 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, CaretDown, User as UserIcon, SignOut, List, X } from '@phosphor-icons/react';
+import gsap from 'gsap';
+import { CaretDown, User as UserIcon, SignOut, List, X, SquaresFour, ChartLineUp, LinkSimple, DownloadSimple } from '@phosphor-icons/react';
 import { EnvToggle } from '@/components/EnvToggle';
+import { NotificationBell } from '@/components/NotificationBell';
 import { useAuth } from '@/components/AuthProvider';
 import { getClientMerchantId } from '@/lib/api';
 import { useRouter, usePathname } from 'next/navigation';
-import { DASHBOARD_LINKS } from './Sidebar';
+import { DASHBOARD_MAIN_LINKS, CompactNavList } from './Sidebar';
+import { prefersReducedMotion } from './MotionPrimitives';
 import Link from 'next/link';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -26,7 +29,55 @@ export function Topbar({ initialIsSandbox, kycStatus, defaultName }: TopbarProps
   const [displayName, setDisplayName] = useState(defaultName);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobileMenuRendered, setIsMobileMenuRendered] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const mobileSheetRef = useRef<HTMLDivElement>(null);
+
+  // > Animasi Buka/Tutup Menu Lengkap Mobile dengan GSAP
+  useEffect(() => {
+    if (isMobileMenuOpen) {
+      setIsMobileMenuRendered(true);
+    } else if (isMobileMenuRendered) {
+      const sheet = mobileSheetRef.current;
+      if (!sheet || prefersReducedMotion()) {
+        setIsMobileMenuRendered(false);
+        return;
+      }
+      gsap.to(sheet, {
+        y: 48,
+        opacity: 0,
+        duration: 0.2,
+        ease: 'power2.in',
+        onComplete: () => setIsMobileMenuRendered(false),
+      });
+    }
+  }, [isMobileMenuOpen, isMobileMenuRendered]);
+
+  useEffect(() => {
+    if (!isMobileMenuRendered || !isMobileMenuOpen) return;
+    const sheet = mobileSheetRef.current;
+    if (!sheet || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(sheet, { y: 48, opacity: 0 }, { y: 0, opacity: 1, duration: 0.28, ease: 'power3.out' });
+      const links = sheet.querySelectorAll('[data-mobile-nav-item]');
+      if (links.length) {
+        gsap.fromTo(
+          links,
+          { y: 12, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.22, stagger: 0.02, delay: 0.05, ease: 'power2.out', clearProps: 'transform,opacity' }
+        );
+      }
+    }, sheet);
+
+    return () => ctx.revert();
+  }, [isMobileMenuRendered, isMobileMenuOpen]);
+
+  // > Efek Sentuh Memantul Ringan pada Tombol Navigasi Bawah
+  const handleNavTap = (el: HTMLElement | null) => {
+    if (!el || prefersReducedMotion()) return;
+    gsap.fromTo(el, { scale: 0.9 }, { scale: 1, duration: 0.28, ease: 'back.out(2.4)', clearProps: 'transform' });
+  };
 
   // block scroll when menu is open
   useEffect(() => {
@@ -59,22 +110,40 @@ export function Topbar({ initialIsSandbox, kycStatus, defaultName }: TopbarProps
       const merchantId = getClientMerchantId(user.id);
       const profileKey = `kitapay_profile_${merchantId}`;
       const savedData = localStorage.getItem(profileKey + '_data');
+      let localBusinessName = '';
       if (savedData) {
         try {
           const profile = JSON.parse(savedData);
-          if (profile.businessName) setDisplayName(profile.businessName);
+          if (profile.businessName) {
+            localBusinessName = String(profile.businessName).trim();
+            setDisplayName(localBusinessName);
+          }
         } catch(e) {}
       }
-      
-      // Fetch securely via API
+
+      // Fetch securely via API & sinkronkan jika DB belum menyimpan nama toko dari onboarding
       fetch('/api/merchant/profile')
-        .then(res => res.json())
+        .then(async res => {
+          const ct = res.headers.get('content-type') || '';
+          if (!res.ok || !ct.includes('application/json')) return null;
+          return res.json();
+        })
         .then(data => {
-          if (data && !data.error && data.business_name && data.business_name !== 'My Business') {
-            setDisplayName(data.business_name);
+          if (!data) return;
+          const dbName = String(data?.business_name || '').trim();
+          const isGenericDbName = !dbName || ['My Business', 'KitaPay', 'Merchant KitaPay'].includes(dbName);
+          if (localBusinessName && (!data || data.error || isGenericDbName)) {
+            setDisplayName(localBusinessName);
+            fetch('/api/merchant/profile', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ businessName: localBusinessName }),
+            }).catch(() => {});
+          } else if (data && !data.error && dbName && dbName !== 'My Business') {
+            setDisplayName(dbName);
           }
         })
-        .catch(console.error);
+        .catch(() => {});
     }
   };
 
@@ -117,31 +186,26 @@ export function Topbar({ initialIsSandbox, kycStatus, defaultName }: TopbarProps
 
   return (
     <>
-      <header className="bg-white border-b border-slate-200 text-slate-800 px-4 md:px-8 py-4 flex items-center justify-between shadow-sm sticky top-0 z-100">
+      <header className="bg-white border-b border-slate-200 text-slate-800 px-3 sm:px-6 md:px-8 py-3 md:py-4 flex items-center justify-between shadow-2xs sticky top-0 z-100">
         
-        <div className="flex items-center gap-2 md:gap-4">
-          {/* Hamburger Icon for Mobile */}
-          <button 
-            className="md:hidden p-2 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-50 transition-colors"
-            onClick={() => setIsMobileMenuOpen(true)}
-          >
-            <List className="w-6 h-6" />
-          </button>
+        <div className="flex items-center gap-2.5 md:gap-4 min-w-0">
+          {/* > Logo Ringkas Mobile (Menu Navigasi Sudah Dipindah ke Bottom Bar) */}
+          <Link href="/dashboard" className="md:hidden shrink-0 flex items-center">
+            <img src="/KitaPay Emblem.png" alt="KitaPay" className="h-7 w-auto object-contain" />
+          </Link>
           
           <EnvToggle initialIsSandbox={initialIsSandbox} kycStatus={kycStatus} />
         </div>
         
-        <div className="flex items-center space-x-4">
-          <button className="relative p-2 text-slate-500 hover:text-[#00DDFD] transition-colors rounded-full hover:bg-slate-50">
-            <Bell className="w-5 h-5" />
-            <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full border border-white"></span>
-          </button>
+        <div className="flex items-center space-x-1.5 sm:space-x-4 shrink-0">
+          <NotificationBell isSandbox={initialIsSandbox} />
           
           {/* Profile Dropdown */}
           <div className="relative" ref={dropdownRef}>
             <button 
+              type="button"
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="flex items-center space-x-3 p-1.5 pr-3 rounded-full hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100"
+              className="flex items-center space-x-2 sm:space-x-3 p-1 sm:p-1.5 sm:pr-3 rounded-full hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 min-h-[44px]"
             >
               <div className="w-9 h-9 rounded-full bg-[#00DDFD]/10 overflow-hidden flex items-center justify-center text-[#00b5d1] font-bold shrink-0">
                 {displayName.charAt(0).toUpperCase()}
@@ -184,9 +248,12 @@ export function Topbar({ initialIsSandbox, kycStatus, defaultName }: TopbarProps
         </div>
       </header>
 
-      {/* Mobile Fullscreen Navigation Menu */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-200 bg-white flex flex-col md:hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+      {/* > Menu Navigasi Lengkap Mobile (GSAP Slide Up/Down) */}
+      {isMobileMenuRendered && (
+        <div
+          ref={mobileSheetRef}
+          className="fixed inset-0 z-200 bg-white flex flex-col md:hidden"
+        >
           <div className="h-16 flex items-center justify-between px-6 border-b border-slate-100 shrink-0">
             <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)}>
               <img src="/KitaPay Emblem.png" alt="KitaPay Emblem" className="h-9 w-auto object-contain" />
@@ -199,30 +266,58 @@ export function Topbar({ initialIsSandbox, kycStatus, defaultName }: TopbarProps
             </button>
           </div>
           
-          <div className="flex-1 overflow-y-auto px-4 py-6 space-y-2 pb-24" data-lenis-prevent="true">
-            {DASHBOARD_LINKS.map((link) => {
-              const isActive = pathname === link.href;
-              const Icon = link.icon;
-              return (
-                <Link
-                  key={link.name}
-                  href={link.href}
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className={cn(
-                    'flex items-center space-x-4 px-4 py-3.5 rounded-xl text-base font-bold transition-colors',
-                    isActive
-                      ? (initialIsSandbox ? 'bg-orange-500/10 text-orange-500' : 'bg-[#00DDFD]/10 text-[#00DDFD]')
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                  )}
-                >
-                  <Icon weight={isActive ? "fill" : "duotone"} className="w-6 h-6" />
-                  <span>{link.name}</span>
-                </Link>
-              );
-            })}
+          <div className="flex-1 overflow-y-auto px-4 py-6 pb-24" data-lenis-prevent="true">
+            <CompactNavList
+              isSandbox={initialIsSandbox}
+              onNavigate={() => setIsMobileMenuOpen(false)}
+              mobile
+            />
           </div>
         </div>
       )}
+
+      {/* > Navigasi Bawah Khusus Mobile (Thumb-Zone, Min 44x44px Tap Target + GSAP Tap) */}
+      <nav
+        aria-label="Navigasi cepat mobile"
+        className="md:hidden fixed bottom-0 inset-x-0 z-90 bg-white border-t border-slate-200 px-1.5 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shadow-2xs"
+      >
+        {[
+          { label: 'Home', href: '/dashboard', icon: SquaresFour },
+          { label: 'Transaksi', href: '/dashboard/transactions', icon: ChartLineUp },
+          { label: 'KitaLink', href: '/dashboard/payment-links', icon: LinkSimple },
+          { label: 'Tarik', href: '/dashboard/withdraw', icon: DownloadSimple },
+        ].map((item) => {
+          const isActive = pathname === item.href;
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-label={item.label}
+              title={item.label}
+              onPointerDown={(e) => handleNavTap(e.currentTarget)}
+              className={cn(
+                'flex items-center justify-center min-h-[48px] rounded-xl transition-colors',
+                isActive
+                  ? (initialIsSandbox ? 'text-orange-600 bg-orange-50' : 'text-[#00A8C6] bg-[#00DDFD]/10')
+                  : 'text-slate-500 hover:text-slate-800'
+              )}
+            >
+              <Icon weight={isActive ? 'fill' : 'duotone'} className="w-6 h-6" />
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          aria-label="Menu"
+          title="Menu"
+          onPointerDown={(e) => handleNavTap(e.currentTarget)}
+          onClick={() => setIsMobileMenuOpen(true)}
+          className="flex items-center justify-center min-h-[48px] rounded-xl text-slate-500 hover:text-slate-800 transition-colors"
+        >
+          <List weight="duotone" className="w-6 h-6" />
+        </button>
+      </nav>
     </>
   );
 }

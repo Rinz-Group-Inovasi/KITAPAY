@@ -308,13 +308,13 @@ export default function KYCPage() {
               </>
             ) : (
               <>
-                <div className="flex flex-col md:flex-row items-center gap-4">
+                <div className="flex flex-col md:flex-row items-center gap-4 text-center md:text-left">
                   <div className="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center shrink-0">
                     <Warning weight="duotone" className="w-8 h-8 text-yellow-600" />
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-slate-800 mb-1">Belum Terverifikasi</h2>
-                    <p className="text-sm text-slate-500">Akun Anda masih dalam mode Sandbox (Percobaan).</p>
+                    <p className="text-sm text-slate-500">Akun Anda dalam Mode Live Terbatas (Non-KYC). Selesaikan verifikasi untuk membuka seluruh limit.</p>
                   </div>
                 </div>
                 <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-yellow-600">

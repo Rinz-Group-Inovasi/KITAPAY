@@ -1,0 +1,253 @@
+openapi: 3.0.3
+info:
+  title: KitaPay & KitaLink API
+  version: 2.0.2
+  description: Dokumentasi spesifikasi REST API untuk integrasi merchant, checkout publik KitaLink, dan webhook pembayaran.
+servers:
+  - url: http://localhost:4000
+    description: Local Backend Server
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Supabase JWT (untuk dashboard merchant) atau API Key `sk_live_...` / `sk_test_...`
+    ApiKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
+    AdminTokenHeader:
+      type: apiKey
+      in: header
+      name: x-admin-token
+
+paths:
+  /health:
+    get:
+      summary: Healthcheck backend
+      responses:
+        '200':
+          description: Service sehat
+
+  /api/security/aes-status:
+    get:
+      summary: Status diagnostik enkripsi AES-256-GCM
+      responses:
+        '200':
+          description: Status kepatuhan AES-256-GCM
+
+  /api/payments/create:
+    post:
+      summary: Buat transaksi pembayaran QRIS baru
+      security:
+        - BearerAuth: []
+        - ApiKeyHeader: []
+      parameters:
+        - in: query
+          name: env
+          schema:
+            type: string
+            enum: [live, sandbox]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, customerEmail, customerWhatsapp, paymentMethod]
+              properties:
+                merchantId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                  minimum: 1000
+                customerEmail:
+                  type: string
+                  format: email
+                customerWhatsapp:
+                  type: string
+                  example: '081234567890'
+                paymentMethod:
+                  type: string
+                  example: QRIS
+                chargeFeeToCustomer:
+                  type: boolean
+      responses:
+        '201':
+          description: Tagihan QRIS berhasil dibuat
+        '401':
+          description: Unauthorized / Invalid API Key
+
+  /api/payouts/request:
+    post:
+      summary: Ajukan penarikan saldo merchant
+      security:
+        - BearerAuth: []
+        - ApiKeyHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, payoutType, bankCode, accountNumber, accountName]
+              properties:
+                amount:
+                  type: number
+                  minimum: 10000
+                payoutType:
+                  type: string
+                  enum: [SCHEDULED_FREE, INSTANT_PAID]
+                bankCode:
+                  type: string
+                  example: JAGO
+                accountNumber:
+                  type: string
+                accountName:
+                  type: string
+      responses:
+        '200':
+          description: Pengajuan penarikan berhasil dibuat
+        '409':
+          description: Konflik saldo / saldo tidak mencukupi
+
+  /api/payment-links/{merchantId}:
+    get:
+      summary: Ambil daftar produk KitaLink, voucher, dan profil toko merchant
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: merchantId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Daftar produk, voucher, dan storeProfile
+
+  /api/payment-links/store-settings:
+    put:
+      summary: Simpan pengaturan tampilan toko, tautan eksternal, social proof, & watermark
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [merchantId]
+              properties:
+                merchantId:
+                  type: string
+                  format: uuid
+                storeTheme:
+                  type: string
+                  enum: [light, dark, gradient]
+                showSocialProof:
+                  type: boolean
+                hideWatermark:
+                  type: boolean
+                  description: Wajib verification_status = VERIFIED
+                storeSocials:
+                  type: object
+      responses:
+        '200':
+          description: Pengaturan tersimpan
+        '403':
+          description: Fitur hideWatermark ditolak karena belum verifikasi KYC
+
+  /api/public/store/{storeSlug}:
+    get:
+      summary: Ambil katalog toko publik KitaLink
+      parameters:
+        - in: path
+          name: storeSlug
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Data toko, produk aktif, harga Flash Sale efektif, dan socialProofs
+
+  /api/public/store/{storeSlug}/validate-voucher:
+    post:
+      summary: Validasi kode voucher promo pada checkout toko
+      parameters:
+        - in: path
+          name: storeSlug
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, subtotal]
+              properties:
+                code:
+                  type: string
+                subtotal:
+                  type: number
+      responses:
+        '200':
+          description: Voucher valid beserta nominal diskon
+
+  /api/public/store/{storeSlug}/checkout:
+    post:
+      summary: Checkout multi-item KitaLink dan buat tagihan QRIS
+      parameters:
+        - in: path
+          name: storeSlug
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, customerName]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [slug, qty]
+                    properties:
+                      slug:
+                        type: string
+                      qty:
+                        type: integer
+                        minimum: 1
+                voucherCode:
+                  type: string
+                customerName:
+                  type: string
+                  minLength: 2
+                customerEmail:
+                  type: string
+                customerWhatsapp:
+                  type: string
+      responses:
+        '201':
+          description: Invoice QRIS terbuat
+        '400':
+          description: Validasi stok, batas qty Flash Sale, atau voucher gagal
+
+  /api/webhooks/kitapay:
+    post:
+      summary: Webhook callback pelunasan dari provider pembayaran
+      responses:
+        '200':
+          description: Webhook diproses
+        '401':
+          description: Signature tidak valid
+

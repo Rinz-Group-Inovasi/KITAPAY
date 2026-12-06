@@ -5,6 +5,11 @@ import { createClientBrowser } from '@/lib/supabase/client';
 import { User } from '@supabase/supabase-js';
 import { useRouter } from 'next/navigation';
 import { CircleNotch } from '@phosphor-icons/react';
+import { installApiAuthFetch } from '@/lib/api';
+
+if (typeof window !== 'undefined') {
+  installApiAuthFetch();
+}
 
 interface AuthContextType {
   user: User | null;

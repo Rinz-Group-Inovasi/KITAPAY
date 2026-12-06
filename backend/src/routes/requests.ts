@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import { supabaseAdmin } from '../supabase';
 import { KycEngine } from '../services/KycEngine';
+import { sendWhatsAppNotification } from '../services/whatsappNotifier';
+import { requireAdmin, requireMerchantAuth } from '../middleware/auth';
+import { isAllowedPayoutBank } from '../utils/kycLimits';
 
 const router = Router();
 
 // Submit a new request (KYC or PROFILE_EDIT)
-router.post('/submit', async (req, res) => {
+router.post('/submit', requireMerchantAuth, async (req, res) => {
     try {
         const { merchantId, requestType, payload } = req.body;
 
@@ -38,8 +41,11 @@ router.post('/submit', async (req, res) => {
         let status = 'PENDING';
         let notes = '';
         
-        // Prevent duplicate BANK_ACCOUNT_ADD requests
+        // > Validasi Bank/E-Wallet yang Didukung & Cegah Duplikasi BANK_ACCOUNT_ADD
         if (requestType === 'BANK_ACCOUNT_ADD') {
+            if (!isAllowedPayoutBank(payload?.bankName)) {
+                return res.status(400).json({ error: 'Rekening tujuan hanya mendukung Bank Jago, SeaBank, GoPay, atau DANA.' });
+            }
             const { data: existingRequests } = await supabaseAdmin
                 .from('merchant_requests')
                 .select('id, payload')
@@ -98,6 +104,51 @@ router.post('/submit', async (req, res) => {
             return res.status(500).json({ error: 'Failed to submit request' });
         }
 
+        if (requestType === 'KYC') {
+            // Fire-and-forget WA notification to Admin so bot downtime never blocks KYC submission
+            (async () => {
+                try {
+                    const adminWa = process.env.ADMIN_WA_NUMBER;
+                    if (!adminWa) return;
+
+                    const { data: merchantInfo } = await supabaseAdmin
+                        .from('merchants')
+                        .select('business_name, email')
+                        .eq('id', merchantId)
+                        .maybeSingle();
+
+                    const kycData = payload?.data || {};
+                    const businessName = merchantInfo?.business_name || req.body.businessName || kycData.businessName || 'Merchant Baru';
+                    const ownerName = kycData.fullName || kycData.ownerName || '-';
+                    const email = merchantInfo?.email || req.body.email || '-';
+                    const phone = kycData.phone || kycData.whatsapp || req.body.phone || '-';
+                    const businessCategory = kycData.businessCategory || kycData.category || '-';
+                    const timestamp = new Date().toLocaleString('id-ID', {
+                        timeZone: 'Asia/Jakarta',
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    });
+
+                    const waText =
+                        `🚨 *PENGAJUAN KYC BARU — KITAPAY*\n\n` +
+                        `• *Merchant:* ${businessName}\n` +
+                        `• *Pemilik:* ${ownerName}\n` +
+                        `• *Email/WA:* ${email} / ${phone}\n` +
+                        `• *Kategori:* ${businessCategory}\n` +
+                        `• *Waktu Submit:* ${timestamp} WIB\n\n` +
+                        `Segera tinjau dan verifikasi di panel Admin:\n` +
+                        `https://kitapay.rinzgroup.web.id/admin/kyc`;
+
+                    await sendWhatsAppNotification(adminWa, waText);
+                } catch (notifyErr) {
+                    console.warn('[KYC Notify] Async WA error:', notifyErr);
+                }
+            })();
+        }
+
         res.status(200).json({ success: true, request: data, autoVerified: status === 'APPROVED' });
 
     } catch (err: any) {
@@ -107,7 +158,7 @@ router.post('/submit', async (req, res) => {
 });
 
 // Get latest request and merchant status
-router.get('/latest/:merchantId', async (req, res) => {
+router.get('/latest/:merchantId', requireMerchantAuth, async (req, res) => {
     try {
         const { merchantId } = req.params;
         const { requestType } = req.query;
@@ -142,7 +193,7 @@ router.get('/latest/:merchantId', async (req, res) => {
 });
 
 // Get all requests for a merchant
-router.get('/all/:merchantId', async (req, res) => {
+router.get('/all/:merchantId', requireMerchantAuth, async (req, res) => {
     try {
         const { merchantId } = req.params;
         const { requestType } = req.query;
@@ -168,7 +219,7 @@ router.get('/all/:merchantId', async (req, res) => {
 });
 
 // Delete a request
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireMerchantAuth, async (req, res) => {
     try {
         const { id } = req.params;
         const { merchantId } = req.query;
@@ -196,8 +247,11 @@ router.delete('/:id', async (req, res) => {
 });
 
 
-// Simulate approval (for testing)
-router.post('/simulate-approve', async (req, res) => {
+// Simulate approval (for dev testing only, requires Admin auth)
+router.post('/simulate-approve', requireAdmin, async (req, res) => {
+    if (process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ error: 'Not found' });
+    }
     try {
         const { merchantId, requestType } = req.body;
         if (!merchantId || !requestType) return res.status(400).json({ error: 'Missing fields' });

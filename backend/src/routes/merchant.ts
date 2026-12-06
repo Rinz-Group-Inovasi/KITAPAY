@@ -2,8 +2,14 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { supabaseAdmin } from '../supabase';
 import { validateSafeWebhookUrl } from '../utils/urlValidator';
+import { requireMerchantAuth } from '../middleware/auth';
+import { NON_KYC_LIMITS, getMerchantMonthlyUsage } from '../utils/kycLimits';
+import { settleMerchantTransactions } from '../utils/settlement';
 
 const router = Router();
+
+// > Wajib Autentikasi Merchant & Scoping merchantId untuk Seluruh Route /api/merchant
+router.use(requireMerchantAuth);
 
 router.get('/dashboard/:merchantId', async (req, res) => {
     try {
@@ -24,56 +30,9 @@ router.get('/dashboard/:merchantId', async (req, res) => {
             }
         }
 
-        // --- LAZY SETTLEMENT ---
-        // Settlement only runs on weekdays (Monday - Friday WIB). No settlement on Saturday (6) and Sunday (0).
+        // > Settlement H+1 Pukul 12.00 WIB Setiap Hari (Termasuk Weekend & Di Luar Jam Operasional)
         const now = new Date();
-        const wibDate = new Date(now.getTime() + (7 * 60 * 60 * 1000));
-        const currentWibDay = wibDate.getUTCDay(); // 0=Sun, 6=Sat
-        const isWeekend = currentWibDay === 0 || currentWibDay === 6;
-
-        if (!isWeekend) {
-            // Find all PAID transactions older than 24 hours (or 1 minute in Sandbox) that are not settled
-            const settleThreshold = new Date();
-            if (isSandbox) {
-                settleThreshold.setMinutes(settleThreshold.getMinutes() - 1);
-            } else {
-                settleThreshold.setDate(settleThreshold.getDate() - 1);
-            }
-
-            const { data: unsettledTxs } = await supabaseAdmin
-                .from('transactions')
-                .select('id, net_amount')
-                .eq('merchant_id', merchantId)
-                .eq('is_sandbox', isSandbox)
-                .in('status', ['PAID', 'COMPLETED'])
-                .eq('settled', false)
-                .lte('created_at', settleThreshold.toISOString()); // Note: ideally should use paid_at, but created_at is fine for now
-
-            if (unsettledTxs && unsettledTxs.length > 0) {
-                const totalToSettle = unsettledTxs.reduce((sum, tx) => sum + tx.net_amount, 0);
-                const txIds = unsettledTxs.map(tx => tx.id);
-
-                // Update transactions to settled
-                await supabaseAdmin.from('transactions').update({ settled: true }).in('id', txIds);
-
-                // Fetch current merchant balances
-                const { data: currentMerchant } = await supabaseAdmin.from('merchants').select('*').eq('id', merchantId).single();
-                if (currentMerchant) {
-                    if (isSandbox) {
-                        await supabaseAdmin.from('merchants').update({
-                            sandbox_balance: (currentMerchant.sandbox_balance || 0) + totalToSettle,
-                            sandbox_pending_balance: Math.max(0, (currentMerchant.sandbox_pending_balance || 0) - totalToSettle)
-                        }).eq('id', merchantId);
-                    } else {
-                        await supabaseAdmin.from('merchants').update({
-                            available_balance: (currentMerchant.available_balance || 0) + totalToSettle,
-                            pending_balance: Math.max(0, (currentMerchant.pending_balance || 0) - totalToSettle)
-                        }).eq('id', merchantId);
-                    }
-                }
-            }
-        }
-        // --- END LAZY SETTLEMENT ---
+        await settleMerchantTransactions(merchantId, isSandbox, now);
 
         // --- LAZY EXPIRATION ---
         const nowIso = now.toISOString();
@@ -130,6 +89,11 @@ router.get('/dashboard/:merchantId', async (req, res) => {
             .eq('status', 'COMPLETED');
         const uangKeluar = pyts ? pyts.reduce((sum, p) => sum + p.amount, 0) : 0;
 
+        // > Hitung Pemakaian Limit Bulanan untuk Merchant Non-KYC
+        const monthlyUsage = kycStatus !== 'VERIFIED'
+            ? await getMerchantMonthlyUsage(merchantId)
+            : null;
+
         return res.status(200).json({
             balance,
             pendingBalance,
@@ -138,7 +102,15 @@ router.get('/dashboard/:merchantId', async (req, res) => {
             uangKeluar,
             transactions: (txs || []).slice(0, 5),
             kycStatus,
-            chargeFeeToCustomer: merchant?.charge_fee_to_customer || false
+            chargeFeeToCustomer: merchant?.charge_fee_to_customer || false,
+            nonKycLimits: monthlyUsage ? {
+                monthlyTxUsed: monthlyUsage.monthlyTxUsed,
+                monthlyTxLimit: NON_KYC_LIMITS.monthlyTxMax,
+                perTxLimit: NON_KYC_LIMITS.perTransactionMax,
+                monthlyPayoutUsed: monthlyUsage.monthlyPayoutUsed,
+                monthlyPayoutLimit: NON_KYC_LIMITS.monthlyPayoutMax,
+                settlementDays: NON_KYC_LIMITS.settlementDays
+            } : null
         });
     } catch (error) {
         console.error('Dashboard Error:', error);
@@ -217,13 +189,14 @@ router.get('/api-keys/:merchantId', async (req, res) => {
         const { merchantId } = req.params;
         const { data: merchant } = await supabaseAdmin
             .from('merchants')
-            .select('live_secret_key, sandbox_secret_key')
+            .select('live_secret_key, sandbox_secret_key, verification_status')
             .eq('id', merchantId)
             .single();
             
         res.json({
             liveSecretKey: merchant?.live_secret_key ? 'sk_live_************************' : null,
-            sandboxSecretKey: merchant?.sandbox_secret_key ? 'sk_test_************************' : null
+            sandboxSecretKey: merchant?.sandbox_secret_key ? 'sk_test_************************' : null,
+            kycStatus: merchant?.verification_status || 'UNVERIFIED'
         });
     } catch (err) {
         res.status(500).json({ error: 'Internal server error' });
@@ -237,6 +210,19 @@ router.post('/api-keys/:merchantId/generate', async (req, res) => {
         
         if (type !== 'live' && type !== 'sandbox') {
             return res.status(400).json({ error: 'Invalid key type' });
+        }
+
+        // > Wajib Terverifikasi KYC untuk Membuat/Mereset API Key
+        const { data: merchant } = await supabaseAdmin
+            .from('merchants')
+            .select('verification_status')
+            .eq('id', merchantId)
+            .single();
+
+        if (merchant?.verification_status !== 'VERIFIED') {
+            return res.status(403).json({
+                error: 'API Key hanya dapat dibuat dan digunakan setelah verifikasi KYC selesai.'
+            });
         }
         
         const prefix = type === 'live' ? 'sk_live_' : 'sk_test_';
@@ -334,6 +320,202 @@ router.get('/transactions/:merchantId', async (req: Request, res: Response): Pro
     } catch (error: any) {
         console.error('Transactions route error:', error);
         return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// > Ambil Ringkasan Notifikasi Merchant dari Transaksi, Settlement, Pengajuan, & Webhook
+router.get('/notifications/:merchantId', async (req: Request, res: Response): Promise<any> => {
+    try {
+        const merchantId = String(req.params.merchantId);
+        const { liveUserId, env } = req.query;
+        const isSandbox = env === 'sandbox';
+
+        const realMerchantId = String(liveUserId || merchantId);
+
+        const [txRes, reqRes, webhookRes, merchantRes] = await Promise.all([
+            supabaseAdmin
+                .from('transactions')
+                .select('id, external_id, amount, net_amount, status, settled, metadata, created_at')
+                .eq('merchant_id', merchantId)
+                .eq('is_sandbox', isSandbox)
+                .in('status', ['PAID', 'COMPLETED'])
+                .order('created_at', { ascending: false })
+                .limit(12),
+            supabaseAdmin
+                .from('merchant_requests')
+                .select('id, request_type, status, notes, payload, created_at, updated_at')
+                .eq('merchant_id', realMerchantId)
+                .in('request_type', ['WITHDRAWAL', 'KYC', 'BANK_ACCOUNT_ADD'])
+                .order('created_at', { ascending: false })
+                .limit(12),
+            supabaseAdmin
+                .from('webhook_logs')
+                .select('id, event_type, status_code, created_at')
+                .eq('merchant_id', merchantId)
+                .eq('is_sandbox', isSandbox)
+                .gte('status_code', 400)
+                .order('created_at', { ascending: false })
+                .limit(5),
+            supabaseAdmin
+                .from('merchants')
+                .select('verification_status')
+                .eq('id', realMerchantId)
+                .maybeSingle()
+        ]);
+
+        const notifications: Array<{
+            id: string;
+            category: 'payment' | 'settlement' | 'payout' | 'account' | 'warning';
+            title: string;
+            message: string;
+            href: string;
+            createdAt: string;
+        }> = [];
+
+        for (const tx of txRes.data || []) {
+            const amt = Number(tx.amount || 0).toLocaleString('id-ID');
+            const src =
+                tx.metadata?.source === 'payment_link'
+                    ? 'KitaLink'
+                    : tx.metadata?.source === 'kitaorder'
+                    ? 'KitaOrder'
+                    : 'Invoice / API';
+
+            notifications.push({
+                id: `tx-${tx.id}`,
+                category: 'payment',
+                title: `Pembayaran Masuk Rp ${amt}`,
+                message: `Transaksi ${tx.external_id || ''} via ${src} telah lunas.`,
+                href: '/dashboard/transactions',
+                createdAt: tx.created_at
+            });
+
+            if (tx.settled) {
+                const netAmt = Number(tx.net_amount || tx.amount || 0).toLocaleString('id-ID');
+                notifications.push({
+                    id: `settle-${tx.id}`,
+                    category: 'settlement',
+                    title: `Dana Cair Rp ${netAmt}`,
+                    message: `Saldo transaksi ${tx.external_id || ''} sudah masuk ke saldo aktif.`,
+                    href: '/dashboard/withdraw',
+                    createdAt: tx.created_at
+                });
+            }
+        }
+
+        for (const reqRow of reqRes.data || []) {
+            const ts = reqRow.updated_at || reqRow.created_at;
+            if (reqRow.request_type === 'WITHDRAWAL') {
+                const amt = Number(reqRow.payload?.amount || reqRow.payload?.requestedAmount || 0).toLocaleString('id-ID');
+                const bank = reqRow.payload?.bankCode || 'Rekening';
+                if (reqRow.status === 'APPROVED') {
+                    notifications.push({
+                        id: `req-${reqRow.id}-APPROVED`,
+                        category: 'payout',
+                        title: `Penarikan Rp ${amt} Disetujui`,
+                        message: `Dana telah dikirim ke ${bank}.`,
+                        href: '/dashboard/withdraw',
+                        createdAt: ts
+                    });
+                } else if (reqRow.status === 'REJECTED') {
+                    notifications.push({
+                        id: `req-${reqRow.id}-REJECTED`,
+                        category: 'warning',
+                        title: `Penarikan Rp ${amt} Ditolak`,
+                        message: reqRow.notes || 'Silakan periksa detail rekening tujuan Anda.',
+                        href: '/dashboard/withdraw',
+                        createdAt: ts
+                    });
+                }
+            } else if (reqRow.request_type === 'KYC') {
+                if (reqRow.status === 'APPROVED') {
+                    notifications.push({
+                        id: `req-${reqRow.id}-APPROVED`,
+                        category: 'account',
+                        title: 'Verifikasi KYC Disetujui',
+                        message: 'Akun Anda kini berstatus Verified dengan batas transaksi penuh.',
+                        href: '/dashboard/kyc',
+                        createdAt: ts
+                    });
+                } else if (reqRow.status === 'REJECTED') {
+                    notifications.push({
+                        id: `req-${reqRow.id}-REJECTED`,
+                        category: 'warning',
+                        title: 'Verifikasi KYC Ditolak',
+                        message: reqRow.notes || 'Periksa dokumen KYC dan ajukan ulang.',
+                        href: '/dashboard/kyc',
+                        createdAt: ts
+                    });
+                }
+            } else if (reqRow.request_type === 'BANK_ACCOUNT_ADD') {
+                const bankName = reqRow.payload?.bankName || 'Rekening';
+                if (reqRow.status === 'APPROVED') {
+                    notifications.push({
+                        id: `req-${reqRow.id}-APPROVED`,
+                        category: 'account',
+                        title: `Rekening ${bankName} Aktif`,
+                        message: 'Rekening tujuan penarikan Anda sudah disetujui.',
+                        href: '/dashboard/bank-accounts',
+                        createdAt: ts
+                    });
+                } else if (reqRow.status === 'REJECTED') {
+                    notifications.push({
+                        id: `req-${reqRow.id}-REJECTED`,
+                        category: 'warning',
+                        title: `Pengajuan ${bankName} Ditolak`,
+                        message: reqRow.notes || 'Periksa kembali nomor dan nama rekening.',
+                        href: '/dashboard/bank-accounts',
+                        createdAt: ts
+                    });
+                }
+            }
+        }
+
+        for (const wh of webhookRes.data || []) {
+            notifications.push({
+                id: `wh-${wh.id}`,
+                category: 'warning',
+                title: `Webhook Gagal (${wh.status_code})`,
+                message: `Pengiriman event ${wh.event_type || 'payment'} ke server Anda gagal.`,
+                href: '/dashboard/webhooks',
+                createdAt: wh.created_at
+            });
+        }
+
+        // Peringatan kuota Non-KYC >= 80% di Mode Live
+        if (!isSandbox && merchantRes.data?.verification_status !== 'VERIFIED') {
+            const { monthlyTxUsed, monthlyPayoutUsed } = await getMerchantMonthlyUsage(realMerchantId);
+            const now = new Date();
+            const monthKey = `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}`;
+
+            if (monthlyTxUsed >= NON_KYC_LIMITS.monthlyTxMax * 0.8) {
+                notifications.push({
+                    id: `limit-tx-${monthKey}`,
+                    category: 'warning',
+                    title: 'Kuota Omzet Non-KYC Hampir Penuh',
+                    message: `Terpakai Rp ${monthlyTxUsed.toLocaleString('id-ID')} dari Rp ${NON_KYC_LIMITS.monthlyTxMax.toLocaleString('id-ID')}. Lengkapi KYC untuk buka limit.`,
+                    href: '/dashboard/kyc',
+                    createdAt: now.toISOString()
+                });
+            }
+            if (monthlyPayoutUsed >= NON_KYC_LIMITS.monthlyPayoutMax * 0.8) {
+                notifications.push({
+                    id: `limit-payout-${monthKey}`,
+                    category: 'warning',
+                    title: 'Kuota Penarikan Non-KYC Hampir Penuh',
+                    message: `Terpakai Rp ${monthlyPayoutUsed.toLocaleString('id-ID')} dari Rp ${NON_KYC_LIMITS.monthlyPayoutMax.toLocaleString('id-ID')}. Lengkapi KYC untuk buka limit.`,
+                    href: '/dashboard/kyc',
+                    createdAt: now.toISOString()
+                });
+            }
+        }
+
+        notifications.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+        return res.json({ notifications: notifications.slice(0, 25) });
+    } catch (error) {
+        console.error('Notifications fetch error:', error);
+        return res.status(500).json({ error: 'Failed to fetch notifications' });
     }
 });
 

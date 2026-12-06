@@ -13,7 +13,10 @@ import uploadRoutes from './routes/upload';
 import merchantRoutes from './routes/merchant';
 import tierRoutes from './routes/tier';
 import supportRoutes from './routes/support';
+import paymentLinkRoutes from './routes/paymentLinks';
+import publicPayRoutes from './routes/publicPay';
 import { runAES256SelfTest } from './utils/aes256';
+import { runGlobalLiveSettlement } from './utils/settlement';
 
 dotenv.config();
 
@@ -39,7 +42,7 @@ app.use(cors({
     origin: true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-token', 'x-api-key']
 }));
 
 app.use(express.json({
@@ -83,6 +86,8 @@ app.use('/api/upload', uploadRoutes);
 app.use('/api/merchant', merchantRoutes);
 app.use('/api/tier', tierRoutes);
 app.use('/api/support', supportRoutes);
+app.use('/api/payment-links', paymentLinkRoutes);
+app.use('/api/public', publicPayRoutes);
 
 // Centralized Error Handling Middleware
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
@@ -99,4 +104,13 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 
 app.listen(PORT, () => {
     logger.info(`🚀 Kitapay Backend running on http://localhost:${PORT}`);
+
+    // > Jadwal Settlement H+1 Otomatis Pukul 12.00 WIB Setiap Hari (Termasuk Weekend)
+    const runSettlementJob = () => {
+        runGlobalLiveSettlement().catch((err) => {
+            logger.error('Background settlement failed', { error: err?.message });
+        });
+    };
+    runSettlementJob();
+    setInterval(runSettlementJob, 5 * 60 * 1000);
 });

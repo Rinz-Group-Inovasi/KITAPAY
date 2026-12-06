@@ -6,6 +6,8 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { Ratelimit } from '@upstash/ratelimit';
 import { redis, qstashClient } from '../upstash';
+import { requireMerchantOrApiKey, AuthenticatedRequest } from '../middleware/auth';
+import { validateNonKycTransactionLimit } from '../utils/kycLimits';
 
 const router = Router();
 
@@ -29,46 +31,16 @@ const PaymentRequestSchema = z.object({
     customerEmail: z.string().email("Invalid email format"),
     customerWhatsapp: z.string().regex(/^(08|628)[0-9]{7,12}$/, "Invalid WhatsApp format. Must start with 08 or 628."),
     paymentMethod: z.string().min(1),
-    chargeFeeToCustomer: z.boolean().optional()
+    chargeFeeToCustomer: z.boolean().optional(),
+    referenceId: z.string().optional(),
+    description: z.string().optional(),
+    metadata: z.record(z.string(), z.any()).optional()
 });
 
-router.post('/create', createPaymentLimiter, async (req: Request, res: Response): Promise<any> => {
+router.post('/create', createPaymentLimiter, requireMerchantOrApiKey, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        let isSandbox = req.query.env === 'sandbox';
-        let merchantId = req.body.merchantId;
-
-        // Check for API Key in headers (Authorization: Bearer <key> or x-api-key: <key>)
-        const authHeader = req.headers.authorization;
-        const apiKeyHeader = req.headers['x-api-key'];
-        const providedKey = (authHeader && authHeader.startsWith('Bearer ')) 
-            ? authHeader.split(' ')[1] 
-            : (apiKeyHeader as string);
-
-        if (providedKey) {
-            // Find merchant by API key
-            const isLiveKey = providedKey.startsWith('sk_live_');
-            const isTestKey = providedKey.startsWith('sk_test_');
-            
-            if (isLiveKey || isTestKey) {
-                const searchColumn = isLiveKey ? 'live_secret_key' : 'sandbox_secret_key';
-                const hashedKey = crypto.createHash('sha256').update(providedKey).digest('hex');
-                
-                const { data: authMerchant } = await supabaseAdmin
-                    .from('merchants')
-                    .select('id')
-                    .eq(searchColumn, hashedKey)
-                    .single();
-                    
-                if (!authMerchant) {
-                    return res.status(401).json({ error: 'Invalid API Key' });
-                }
-                
-                merchantId = authMerchant.id;
-                isSandbox = isTestKey;
-            } else {
-                return res.status(401).json({ error: 'Invalid API Key format' });
-            }
-        }
+        const isSandbox = req.authIsSandbox ?? (req.query.env === 'sandbox');
+        const merchantId = req.authMerchantId!;
 
         const validation = PaymentRequestSchema.safeParse({
             ...req.body,
@@ -85,13 +57,19 @@ router.post('/create', createPaymentLimiter, async (req: Request, res: Response)
         const validatedBody = validation.data;
         const { amount, customerEmail, customerWhatsapp, paymentMethod } = validatedBody;
 
-        // KYC & Banned Check
+        // Express KYC: allow UNVERIFIED / PENDING_REVIEW merchants to accept payments; only block BANNED / SUSPENDED
         const { data: merchant } = await supabaseAdmin.from('merchants').select('verification_status, charge_fee_to_customer').eq('id', merchantId).single();
-        if (merchant?.verification_status === 'BANNED' || merchant?.verification_status === 'SUSPENDED') {
+        if (!merchant) {
+            return res.status(404).json({ error: 'Merchant tidak ditemukan.' });
+        }
+        if (merchant.verification_status === 'BANNED' || merchant.verification_status === 'SUSPENDED') {
             return res.status(403).json({ error: 'Akun merchant ini telah diblokir karena pelanggaran keamanan.' });
         }
-        if (!isSandbox && (!merchant || merchant.verification_status !== 'VERIFIED')) {
-            return res.status(403).json({ error: 'Akun Anda belum terverifikasi (Unverified). Anda tidak dapat menerima pembayaran sebelum menyelesaikan KYC.' });
+
+        // > Validasi Limit Transaksi Live Non-KYC
+        const limitCheck = await validateNonKycTransactionLimit(merchantId, merchant.verification_status, amount, isSandbox);
+        if (!limitCheck.allowed) {
+            return res.status(403).json({ error: limitCheck.error });
         }
 
         const provider = getPaymentProvider();

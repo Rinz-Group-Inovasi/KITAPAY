@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase/client';
 import { requestPayout, getClientMerchantId, API_BASE_URL } from '@/lib/api';
 import { useAuth } from '@/components/AuthProvider';
@@ -11,6 +11,7 @@ import { CaretDown, Check, CreditCard, Clock, X, CircleNotch, CheckCircle, Calen
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { PageSkeleton } from '@/components/PageSkeleton';
+import { CountUpNumber, GsapModal, useStaggerReveal } from '@/components/MotionPrimitives';
 
 const cn = (...inputs: (string | undefined | null | false)[]) => twMerge(clsx(inputs));
 
@@ -48,12 +49,21 @@ export default function WithdrawPage() {
   const { user } = useAuth();
   const isSandbox = useEnv();
   const [balance, setBalance] = useState(0);
+  const [kycStatus, setKycStatus] = useState<string>('VERIFIED');
+  const [nonKycLimits, setNonKycLimits] = useState<any>(null);
   const [payouts, setPayouts] = useState<any[]>([]);
+
+  // > Cek Apakah Rekening Tujuan Diizinkan (Khusus Bank Jago, DANA, GoPay, SeaBank untuk Seluruh Merchant)
+  const isAllowedPayoutBank = (bankName?: string) => {
+    const upper = (bankName || '').toUpperCase();
+    return ['DANA', 'GOPAY', 'JAGO', 'ARTOS', 'SEABANK'].some((k) => upper.includes(k));
+  };
+  const isNonKycRestricted = !isSandbox && kycStatus !== 'VERIFIED';
   const [tierData, setTierData] = useState<any>(null);
   const [isPageLoading, setIsPageLoading] = useState(true);
 
   const [isPayoutOpen, setIsPayoutOpen] = useState(false);
-  const [payoutType, setPayoutType] = useState<'SCHEDULED_FREE' | 'INSTANT_PAID'>('SCHEDULED_FREE');
+  const [payoutType, setPayoutType] = useState<'INSTANT_PAID'>('INSTANT_PAID');
   const [loading, setLoading] = useState(false);
 
   // Form states
@@ -65,6 +75,9 @@ export default function WithdrawPage() {
 
   const [accounts, setAccounts] = useState<any[]>([]);
   const [selectedAccount, setSelectedAccount] = useState<any>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useStaggerReveal(rootRef, [isPageLoading]);
 
   const fetchData = async () => {
     if (!user) return;
@@ -77,6 +90,8 @@ export default function WithdrawPage() {
       if (dashRes.ok) {
         const dashData = await dashRes.json();
         setBalance(dashData.balance || 0);
+        setKycStatus(dashData.kycStatus || 'UNVERIFIED');
+        setNonKycLimits(dashData.nonKycLimits || null);
       }
     } catch (e) {
       console.error('Failed to fetch merchant balance', e);
@@ -137,11 +152,6 @@ export default function WithdrawPage() {
       toast.error('Penarikan hanya dapat dilakukan antara pukul 09.00 hingga 20.00 WIB.');
       return;
     }
-
-    if (payoutType === 'SCHEDULED_FREE' && day !== 5) {
-      toast.error('Penarikan Terjadwal hanya dapat dilakukan pada hari Jumat.');
-      return;
-    }
     
     if (Number(amount) > balance) {
       toast.error('Nominal penarikan melebihi saldo yang tersedia.');
@@ -182,17 +192,34 @@ export default function WithdrawPage() {
   if (isPageLoading) return <PageSkeleton />;
 
   return (
-    <div className="space-y-8">
+    <div ref={rootRef} className="space-y-8">
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-slate-800">Tarik Dana</h1>
-        <p className="text-slate-500 text-sm mt-1">Kelola settlement / pemindahan dana Anda dan riwayat penarikan ke rekening bank.</p>
+        <p className="text-slate-500 text-sm mt-1">Tarik saldo ke Bank Jago, DANA, GoPay, atau SeaBank kamu. Gratis biaya admin!</p>
       </div>
+
+      {isNonKycRestricted && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <WarningCircle weight="fill" className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <p className="text-sm text-amber-900 font-medium">
+              Akun belum KYC masih bisa <strong>tarik instan gratis</strong> hingga <strong>Rp 500.000/bulan</strong>. Yuk, verifikasi biar tanpa batas!
+            </p>
+          </div>
+          <a
+            href="/dashboard/kyc"
+            className="shrink-0 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 transition-colors"
+          >
+            Lengkapi KYC
+          </a>
+        </div>
+      )}
 
       {/* Balances & Quick Actions */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Balance Card */}
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-center">
+        <div data-gsap-item className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col justify-center">
           <div className="flex items-center justify-between mb-2">
             <p className="text-sm text-slate-500 font-medium">Saldo Tersedia</p>
             <div className="bg-green-100 text-green-700 px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1">
@@ -200,36 +227,21 @@ export default function WithdrawPage() {
               Siap Ditarik
             </div>
           </div>
-          <h3 className="text-3xl font-bold text-slate-800 mb-4">Rp {new Intl.NumberFormat('id-ID').format(balance)}</h3>
+          <h3 className="text-2xl sm:text-3xl font-bold text-slate-800 mb-4"><CountUpNumber value={balance} /></h3>
           <p className="text-xs text-slate-400">Total akumulasi dari semua transaksi yang berhasil diselesaikan.</p>
         </div>
 
-        {/* Action Card */}
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col gap-3 justify-center">
-           <button 
-             onClick={() => { fetchData(); setPayoutType('SCHEDULED_FREE'); setAmount(''); setIsPayoutOpen(true); }}
-             className="w-full flex items-center justify-between bg-linear-to-r from-[#00DDFD] to-[#00c5e3] text-slate-900 px-4 py-3.5 rounded-xl font-bold hover:shadow-md transition-all">
-             <div className="flex items-center gap-3">
-                <Calendar weight="duotone" className="w-5 h-5" />
-                <div className="text-left">
-                   <div className="text-sm">Penarikan Terjadwal (Gratis)</div>
-                   <div className="text-xs font-medium opacity-80 mt-0.5">Dana masuk dalam 1-2 hari kerja</div>
-                </div>
-             </div>
-             <ArrowRight weight="bold" className="w-5 h-5 opacity-70" />
-           </button>
-           
+        {/* > Aksi Penarikan Instan */}
+        <div data-gsap-item className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col gap-3 justify-center">
            <button 
              onClick={() => { fetchData(); setPayoutType('INSTANT_PAID'); setAmount(''); setIsPayoutOpen(true); }}
-             className="w-full flex items-center justify-between bg-slate-900 text-white px-4 py-3.5 rounded-xl font-bold hover:bg-slate-800 transition-all">
+             className="w-full flex items-center justify-between bg-slate-900 text-white px-4 py-3.5 rounded-xl font-bold hover:bg-slate-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
              <div className="flex items-center gap-3">
                 <Lightning weight="fill" className="w-5 h-5 text-orange-400" />
                 <div className="text-left">
-                   <div className="text-sm">Settlement Instan</div>
-                   <div className="text-xs font-medium text-slate-400 mt-0.5">
-                     {tierData?.freeQuota?.remaining > 0 
-                       ? `Gratis (Sisa ${tierData.freeQuota.remaining} kuota bulan ini)` 
-                       : 'Biaya Rp 2.000 per penarikan'}
+                   <div className="text-sm">Penarikan Instan</div>
+                   <div className="text-xs font-medium text-emerald-400 mt-0.5">
+                     Gratis (Rp 0) • Bank Jago, DANA, GoPay, SeaBank
                    </div>
                 </div>
              </div>
@@ -256,12 +268,11 @@ export default function WithdrawPage() {
           <div>
             <h4 className="font-semibold text-slate-800 mb-1">Ketentuan Waktu & Biaya</h4>
             <ul className="list-disc list-inside space-y-1 opacity-90">
-              <li><strong>Terjadwal (Gratis):</strong> Penarikan hanya dapat dilakukan pada hari <strong>Jumat (09.00 - 20.00 WIB)</strong>. Dana akan diproses pada hari Sabtu.</li>
               <li>
-                <strong>Instan:</strong> 
-                {tierData?.freeQuota?.remaining > 0 
-                  ? ` Gratis (${tierData.freeQuota.remaining}x tersisa bulan ini). Diproses saat itu juga.`
-                  : ' Rp 2.000 per penarikan. Diproses saat itu juga.'}
+                <strong>Penarikan Instan (Senin–Jumat, 09.00 - 20.00 WIB):</strong> Gratis (Rp 0 biaya admin). Diproses saat itu juga.
+              </li>
+              <li>
+                <strong>Bank/E-Wallet Tujuan:</strong> Khusus <strong>Bank Jago, DANA, GoPay, dan SeaBank</strong>.
               </li>
             </ul>
           </div>
@@ -385,18 +396,16 @@ export default function WithdrawPage() {
           ) : (
             <div className="py-12 text-center text-slate-500 flex flex-col items-center justify-center bg-white rounded-2xl border border-slate-100">
               <CreditCard weight="duotone" className="w-8 h-8 text-slate-300 mb-3" />
-              <p className="font-medium text-slate-700">Belum ada riwayat penarikan</p>
+              <p className="font-medium text-slate-700">Belum ada riwayat penarikan, nih.</p>
             </div>
           )}
         </div>
       </section>
 
-      {/* Payout Modals */}
-      {isPayoutOpen && (
-        <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-6 w-100 shadow-xl relative animate-in fade-in zoom-in duration-200">
+      {/* Payout Modal dengan Animasi GSAP */}
+      <GsapModal isOpen={isPayoutOpen} onClose={() => setIsPayoutOpen(false)}>
             <button onClick={() => setIsPayoutOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><X weight="bold" className="w-5 h-5"/></button>
-            <h2 className="text-xl font-bold mb-4 text-black">Tarik Dana {payoutType === 'INSTANT_PAID' ? 'Instan' : 'Terjadwal'}</h2>
+            <h2 className="text-xl font-bold mb-4 text-black">Tarik Dana Instan</h2>
             <form onSubmit={handleRequestPayout} className="space-y-4">
                 <div>
                   <div className="flex justify-between items-center mb-2">
@@ -414,40 +423,15 @@ export default function WithdrawPage() {
                     placeholder="Contoh: 50.000" 
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white placeholder-slate-500" 
                   />
-                  {payoutType === 'INSTANT_PAID' && (() => {
-                    const bankUpper = (selectedAccount?.bankName || '').toUpperCase();
-                    const isJago = bankUpper.includes('JAGO') || bankUpper.includes('ARTOS');
-                    return (
-                    <div className="mt-2 text-xs text-slate-600">
-                      {isJago ? (
-                        (tierData?.jagoQuota?.remaining ?? 3) > 0 ? (
-                          <div className="bg-emerald-50 text-emerald-700 p-2.5 rounded-lg font-bold flex items-center gap-1.5 mb-2 border border-emerald-200">
-                            <Lightning weight="fill" className="text-emerald-500" />
-                            GRATIS! Sisa kuota bebas biaya Bank Jago: {tierData?.jagoQuota?.remaining ?? 3}x dari 3x bulan ini.
-                          </div>
-                        ) : (
-                          <p className="text-orange-600 font-medium mb-1">Kuota gratis Bank Jago bulan ini telah habis (3/3). Biaya layanan Rp 2.000.</p>
-                        )
-                      ) : (tierData?.freeQuota?.remaining ?? 0) > 0 ? (
-                        <div className="bg-[#00DDFD]/10 text-[#00DDFD] p-2.5 rounded-lg font-bold flex items-center gap-1.5 mb-2 border border-[#00DDFD]/20">
-                          <Lightning weight="fill" />
-                          GRATIS! Anda memiliki sisa {tierData.freeQuota.remaining}x kuota bebas biaya.
-                        </div>
-                      ) : (
-                        <p className="text-orange-600 font-medium mb-1">Biaya layanan Rp 2.000 (Otomatis dipotong dari nominal)</p>
-                      )}
-                      
-                      {Number(amount) > 0 && (() => {
-                        const feeAmt = isJago 
-                          ? ((tierData?.jagoQuota?.remaining ?? 3) > 0 ? 0 : 2000)
-                          : ((tierData?.freeQuota?.remaining ?? 0) > 0 ? 0 : 2000);
-                        return (
-                          <p>Nominal yang akan ditransfer ke rekening: <strong>Rp {new Intl.NumberFormat('id-ID').format(Math.max(0, Number(amount) - feeAmt))}</strong></p>
-                        );
-                      })()}
+                  <div className="mt-2 text-xs text-slate-600">
+                    <div className="bg-emerald-50 text-emerald-700 p-2.5 rounded-lg font-bold flex items-center gap-1.5 mb-2 border border-emerald-200">
+                      <Lightning weight="fill" className="text-emerald-500" />
+                      GRATIS! Biaya admin Rp 0 untuk semua penarikan.
                     </div>
-                    );
-                  })()}
+                    {Number(amount) > 0 && (
+                      <p>Nominal yang akan ditransfer ke rekening: <strong>Rp {new Intl.NumberFormat('id-ID').format(Number(amount))}</strong></p>
+                    )}
+                  </div>
                   {Number(amount) > balance && (
                     <p className="text-xs text-red-600 mt-1 font-semibold">Nominal melebihi saldo yang Anda miliki (Rp {new Intl.NumberFormat('id-ID').format(balance)})</p>
                   )}
@@ -474,8 +458,10 @@ export default function WithdrawPage() {
                         </Listbox.Button>
                         <Transition as={React.Fragment} leave="transition ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
                           <Listbox.Options className="absolute mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm z-1010 border border-slate-100">
-                            {accounts.map((acc, accIdx) => (
-                              <Listbox.Option key={accIdx} className={({ active }) => `relative cursor-default select-none py-3 pl-10 pr-4 ${active ? 'bg-slate-50 text-slate-900' : 'text-slate-700'}`} value={acc}>
+                            {accounts.map((acc, accIdx) => {
+                              const bankAllowed = isAllowedPayoutBank(acc.bankName);
+                              return (
+                              <Listbox.Option key={accIdx} disabled={!bankAllowed} className={({ active, disabled }) => `relative select-none py-3 pl-10 pr-4 ${disabled ? 'opacity-50 cursor-not-allowed bg-slate-50 text-slate-400' : active ? 'cursor-default bg-slate-50 text-slate-900' : 'cursor-default text-slate-700'}`} value={acc}>
                                 {({ selected }) => (
                                   <>
                                     <span className={`flex flex-col truncate ${selected ? 'font-bold' : 'font-medium'}`}>
@@ -484,6 +470,9 @@ export default function WithdrawPage() {
                                            <BankLogo bankName={acc.bankName} />
                                         )}
                                         <span>{acc.bankName} - {acc.accountNumber}</span>
+                                        {!bankAllowed && (
+                                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">Tidak Didukung</span>
+                                        )}
                                       </span>
                                       <span className="text-xs text-slate-500 font-normal mt-0.5">{acc.accountName}</span>
                                     </span>
@@ -495,20 +484,29 @@ export default function WithdrawPage() {
                                   </>
                                 )}
                               </Listbox.Option>
-                            ))}
+                              );
+                            })}
                           </Listbox.Options>
                         </Transition>
                       </div>
                     </Listbox>
                   )}
+                  {selectedAccount && !isAllowedPayoutBank(selectedAccount.bankName) && (
+                    <p className="text-xs text-amber-700 font-semibold mt-2">
+                      Penarikan hanya mendukung rekening Bank Jago, DANA, GoPay, atau SeaBank.
+                    </p>
+                  )}
+                  {isNonKycRestricted && nonKycLimits && (
+                    <p className="text-xs text-slate-500 mt-1.5">
+                      Kuota penarikan Non-KYC bulan ini: <strong>Rp {new Intl.NumberFormat('id-ID').format(nonKycLimits.monthlyPayoutUsed)}</strong> / Rp {new Intl.NumberFormat('id-ID').format(nonKycLimits.monthlyPayoutLimit)}
+                    </p>
+                  )}
                </div>
-                  <button type="submit" disabled={loading || Number(amount) > balance || accounts.length === 0} className="w-full bg-slate-900 text-white font-bold py-3.5 rounded-xl hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
+                  <button type="submit" disabled={loading || Number(amount) > balance || accounts.length === 0 || (selectedAccount && !isAllowedPayoutBank(selectedAccount.bankName))} className="w-full bg-slate-900 text-white font-bold py-3.5 rounded-xl hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
                     {loading ? <CircleNotch className="w-5 h-5 animate-spin" /> : 'Konfirmasi Penarikan'}
                   </button>
             </form>
-          </div>
-        </div>
-      )}
+      </GsapModal>
     </div>
   );
 }

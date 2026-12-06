@@ -85,32 +85,44 @@ export default function ProfilePage() {
   }, [user]);
 
   useEffect(() => {
-    if (requestData?.status === 'PENDING_REVIEW') {
+    const latestReq = requestData?.data;
+    if (!latestReq) return;
+
+    if (latestReq.status === 'PENDING' || latestReq.status === 'PENDING_REVIEW') {
       setHasPendingEdit(true);
-      setPendingData(requestData.payload || null);
+      setPendingData(latestReq.payload || null);
+      if (latestReq.payload) {
+        if (latestReq.payload.ownerName) setOwnerName(latestReq.payload.ownerName);
+        if (latestReq.payload.businessName) setBusinessName(latestReq.payload.businessName);
+        if (latestReq.payload.businessType) setBusinessType(latestReq.payload.businessType);
+      }
     } else {
       setHasPendingEdit(false);
       setPendingData(null);
-      
-      if (requestData?.status === 'APPROVED' && requestData.payload && user) {
-        const merchantId = getClientMerchantId(user.id);
-        const profileKey = `kitapay_profile_${merchantId}`;
-        const dataKey = `kitapay_profile_${merchantId}_data`;
-        const saved = localStorage.getItem(dataKey) || localStorage.getItem(profileKey);
-        let savedProfile = null;
+
+      if (latestReq.status === 'APPROVED' && latestReq.payload && user) {
+        const mId = getClientMerchantId(user.id);
+        const dataKey = `kitapay_profile_${mId}_data`;
+        localStorage.removeItem(`kitapay_profile_edit_${mId}`);
+        let savedProfile: any = null;
         try {
+          const saved = localStorage.getItem(dataKey);
           if (saved && saved !== 'synced') savedProfile = JSON.parse(saved);
-        } catch (e) {
-          console.error(e);
-        }
-        
-        if (!savedProfile || savedProfile.businessName !== requestData.payload.businessName || savedProfile.businessType !== requestData.payload.businessType) {
-          localStorage.setItem(dataKey, JSON.stringify(requestData.payload));
-          setOwnerName(requestData.payload.ownerName || '');
-          setBusinessName(requestData.payload.businessName || '');
-          setBusinessType(requestData.payload.businessType || 'perorangan');
+        } catch {}
+
+        const p = latestReq.payload;
+        if (
+          !savedProfile ||
+          savedProfile.ownerName !== p.ownerName ||
+          savedProfile.businessName !== p.businessName ||
+          savedProfile.businessType !== p.businessType
+        ) {
+          localStorage.setItem(dataKey, JSON.stringify(p));
           window.dispatchEvent(new Event('profileUpdated'));
         }
+        if (p.ownerName) setOwnerName(p.ownerName);
+        if (p.businessName) setBusinessName(p.businessName);
+        if (p.businessType) setBusinessType(p.businessType);
       }
     }
   }, [requestData, user]);
@@ -157,6 +169,8 @@ export default function ProfilePage() {
     } catch (err) {
       console.error(err);
       toast.error('Terjadi kesalahan saat mengajukan perubahan profil.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -184,7 +198,7 @@ export default function ProfilePage() {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8">
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
             <label className="block text-sm font-bold text-black mb-2">Nama Lengkap Pemilik</label>

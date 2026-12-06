@@ -29,16 +29,25 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json();
+  const cleanName = String(body?.businessName || '').trim();
+  if (!cleanName) {
+    return NextResponse.json({ error: 'Nama usaha wajib diisi' }, { status: 400 });
+  }
   const admin = getSupabaseAdmin();
-  
-  // We only update business_name since owner_name and business_type might not exist in the table schema yet
-  const { data, error } = await admin.from('merchants').update({
-    business_name: body.businessName
-  }).eq('id', user.id);
-  
+
+  // > Buat Baris Merchant Jika Belum Ada, atau Perbarui Nama Toko yang Sudah Ada
+  const { data: existing } = await admin.from('merchants').select('id').eq('id', user.id).maybeSingle();
+  const { error } = existing
+    ? await admin.from('merchants').update({ business_name: cleanName }).eq('id', user.id)
+    : await admin.from('merchants').insert({
+        id: user.id,
+        email: user.email || `merchant-${user.id.slice(0, 8)}@kitapay.id`,
+        business_name: cleanName,
+      });
+
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  
-  return NextResponse.json({ success: true });
+
+  return NextResponse.json({ success: true, businessName: cleanName });
 }

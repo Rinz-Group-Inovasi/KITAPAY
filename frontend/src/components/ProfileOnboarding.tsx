@@ -40,7 +40,11 @@ export default function ProfileOnboarding() {
       
       // Fetch securely via API to bypass RLS
       fetch('/api/merchant/profile')
-        .then(res => res.json())
+        .then(async res => {
+          const ct = res.headers.get('content-type') || '';
+          if (!res.ok || !ct.includes('application/json')) return null;
+          return res.json();
+        })
         .then((data) => {
           if (!isMounted) return;
           if (data && !data.error) {

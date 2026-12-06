@@ -136,26 +136,36 @@ export class DokuProvider implements IPaymentProvider {
             const externalIdToSave = transactionData.partnerReferenceNo || orderId;
 
             // Save to database
-            const { data, error } = await supabaseAdmin
+            const insertPayload: Record<string, any> = {
+                merchant_id: request.merchantId,
+                external_id: externalIdToSave,
+                amount: grossAmount,
+                base_fee: baseFee,
+                kitapay_fee: kitapayFee,
+                total_deduction: totalDeduction,
+                net_amount: netAmount,
+                payment_method: request.paymentMethod || 'qris',
+                qris_string: qrisString,
+                status: 'PENDING',
+                customer_email: request.customerEmail,
+                customer_whatsapp: request.customerWhatsapp,
+                expires_at: expiresAt,
+                is_sandbox: isSandbox,
+                metadata: request.metadata || {}
+            };
+
+            let { data, error } = await supabaseAdmin
                 .from('transactions')
-                .insert({
-                    merchant_id: request.merchantId,
-                    external_id: externalIdToSave,
-                    amount: grossAmount,
-                    base_fee: baseFee,
-                    kitapay_fee: kitapayFee,
-                    total_deduction: totalDeduction,
-                    net_amount: netAmount,
-                    payment_method: request.paymentMethod || 'qris',
-                    qris_string: qrisString,
-                    status: 'PENDING',
-                    customer_email: request.customerEmail,
-                    customer_whatsapp: request.customerWhatsapp,
-                    expires_at: expiresAt,
-                    is_sandbox: isSandbox,
-                })
+                .insert(insertPayload)
                 .select('id')
                 .single();
+
+            if (error && error.message?.includes('metadata')) {
+                delete insertPayload.metadata;
+                const retry = await supabaseAdmin.from('transactions').insert(insertPayload).select('id').single();
+                data = retry.data;
+                error = retry.error;
+            }
 
             if (error || !data) {
                 throw new Error('Failed to create transaction in DB: ' + error?.message);

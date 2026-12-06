@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { getPaymentProvider, DokuProvider } from '../payments';
 import { supabaseAdmin } from '../supabase';
 import { validateSafeWebhookUrl } from '../utils/urlValidator';
+import { sendPaymentLinkWhatsAppReceipt } from '../services/whatsappNotifier';
 
 const router = Router();
 
@@ -69,6 +70,7 @@ router.post('/kitapay', async (req: Request, res: Response): Promise<any> => {
                         .eq('id', tx.merchant_id);
                 }
             }
+            sendPaymentLinkWhatsAppReceipt(tx);
 
         } else if (status === 'expired') {
              await supabaseAdmin
@@ -235,6 +237,7 @@ router.post('/doku', async (req: Request, res: Response): Promise<any> => {
                         .eq('id', tx.merchant_id);
                 }
             }
+            sendPaymentLinkWhatsAppReceipt(tx);
         } else if (isExpired) {
             await supabaseAdmin
                 .from('transactions')
@@ -396,6 +399,73 @@ router.post('/resend/:transactionId', async (req: Request, res: Response): Promi
         });
 
         return res.status(200).json({ success: true, responseStatus, responseBody });
+    } catch (error: any) {
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// Sandbox 1-click webhook simulation for developers
+router.post('/sandbox-test', async (req: Request, res: Response): Promise<any> => {
+    try {
+        const { merchantId, amount } = req.body || {};
+        if (!merchantId) {
+            return res.status(400).json({ error: 'merchantId wajib diisi' });
+        }
+
+        const { data: merchantData } = await supabaseAdmin
+            .from('merchants')
+            .select('sandbox_webhook_url, webhook_url')
+            .eq('id', merchantId)
+            .maybeSingle();
+
+        const targetUrl = merchantData?.sandbox_webhook_url || merchantData?.webhook_url;
+        if (!targetUrl) {
+            return res.status(400).json({ error: 'Webhook URL belum diatur di Pengaturan Profil / Webhooks.' });
+        }
+
+        const safeCheck = await validateSafeWebhookUrl(targetUrl);
+        if (!safeCheck.valid) {
+            return res.status(400).json({ error: `URL webhook ditolak: ${safeCheck.reason}` });
+        }
+
+        const testPayload = {
+            transactionId: `sbx_${Date.now()}`,
+            externalId: `KP-TEST-${Date.now()}`,
+            amount: Number(amount) || 25000,
+            status: 'PAID',
+            paymentMethod: 'QRIS',
+            timestamp: new Date().toISOString(),
+            is_sandbox: true,
+            is_test: true
+        };
+
+        let responseStatus = 0;
+        let responseBody = '';
+        try {
+            const axios = require('axios');
+            const forwardRes = await axios.post(targetUrl, testPayload, { timeout: 5000 });
+            responseStatus = forwardRes.status;
+            responseBody = typeof forwardRes.data === 'object' ? JSON.stringify(forwardRes.data) : String(forwardRes.data);
+        } catch (err: any) {
+            responseStatus = err.response?.status || 500;
+            responseBody = err.message;
+        }
+
+        await supabaseAdmin.from('webhook_logs').insert({
+            merchant_id: merchantId,
+            event_type: 'payment.sandbox_test',
+            payload: testPayload,
+            response_status: responseStatus,
+            response_body: responseBody
+        });
+
+        return res.status(200).json({
+            success: true,
+            targetUrl,
+            responseStatus,
+            responseBody,
+            payload: testPayload
+        });
     } catch (error: any) {
         return res.status(500).json({ error: 'Internal Server Error' });
     }

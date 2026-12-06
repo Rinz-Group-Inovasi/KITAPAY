@@ -10,6 +10,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { useEnv } from '@/components/EnvProvider';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { useToast } from '@/components/ToastProvider';
+import { GsapModal } from '@/components/MotionPrimitives';
 
 const cn = (...inputs: (string | undefined | null | false)[]) => twMerge(clsx(inputs));
 
@@ -282,9 +283,7 @@ export default function WebhooksPage() {
         </div>
       </div>
 
-      {isSettingsOpen && (
-        <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-2xl p-6 w-100 shadow-xl relative">
+      <GsapModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)}>
             <button onClick={() => setIsSettingsOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"><XCircle weight="bold" className="w-6 h-6"/></button>
             <h2 className="text-xl font-bold mb-4 text-black">Pengaturan Endpoint</h2>
             <form onSubmit={handleSaveSettings} className="space-y-4">
@@ -307,9 +306,7 @@ export default function WebhooksPage() {
                  {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
                </button>
             </form>
-          </div>
-        </div>
-      )}
+      </GsapModal>
     </div>
   );
 }

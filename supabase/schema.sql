@@ -98,3 +98,68 @@ CREATE TABLE IF NOT EXISTS webhook_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_webhook_logs_merchant_id ON webhook_logs(merchant_id);
+
+-- Instant Payment Links (Zero-Code Onboarding)
+CREATE TABLE IF NOT EXISTS public.payment_links (
+    id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+    merchant_id uuid NOT NULL REFERENCES public.merchants(id) ON DELETE CASCADE,
+    slug text NOT NULL UNIQUE,
+    title text NOT NULL,
+    description text DEFAULT '',
+    price bigint NOT NULL CHECK (price >= 1000),
+    charge_fee_to_customer boolean NOT NULL DEFAULT false,
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_links_merchant_id ON public.payment_links(merchant_id);
+CREATE INDEX IF NOT EXISTS idx_payment_links_slug ON public.payment_links(slug);
+
+-- Storefront Bio-Link & Digital Delivery Columns
+ALTER TABLE public.merchants
+    ADD COLUMN IF NOT EXISTS store_banner_url text,
+    ADD COLUMN IF NOT EXISTS store_avatar_url text,
+    ADD COLUMN IF NOT EXISTS store_bio text DEFAULT '',
+    ADD COLUMN IF NOT EXISTS store_theme text DEFAULT 'light',
+    ADD COLUMN IF NOT EXISTS store_socials jsonb DEFAULT '{}'::jsonb;
+
+ALTER TABLE public.payment_links
+    ADD COLUMN IF NOT EXISTS thumbnail_url text,
+    ADD COLUMN IF NOT EXISTS digital_content text DEFAULT '';
+
+-- Transaction Metadata (Product items, source KitaOrder / Payment Link, buyer notes)
+ALTER TABLE public.transactions
+    ADD COLUMN IF NOT EXISTS metadata jsonb DEFAULT '{}'::jsonb;
+
+-- Stock, Discount, and Per-Unit Unique Digital Delivery Columns
+ALTER TABLE public.payment_links
+    ADD COLUMN IF NOT EXISTS stock integer,
+    ADD COLUMN IF NOT EXISTS original_price bigint,
+    ADD COLUMN IF NOT EXISTS per_unit_delivery boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS digital_stock_items jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+-- 11. Flash Sale, Social Proof, Watermark Control & Vouchers (KitaLink)
+ALTER TABLE public.payment_links
+    ADD COLUMN IF NOT EXISTS flash_sale_enabled boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS flash_sale_price bigint,
+    ADD COLUMN IF NOT EXISTS flash_sale_start timestamptz,
+    ADD COLUMN IF NOT EXISTS flash_sale_end timestamptz,
+    ADD COLUMN IF NOT EXISTS max_qty_per_checkout integer;
+
+ALTER TABLE public.merchants
+    ADD COLUMN IF NOT EXISTS show_social_proof boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS hide_watermark boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS public.kitalink_vouchers (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    merchant_id uuid NOT NULL REFERENCES public.merchants(id) ON DELETE CASCADE,
+    code text NOT NULL,
+    discount_type text NOT NULL CHECK (discount_type IN ('PERCENT', 'FIXED')),
+    discount_value bigint NOT NULL,
+    max_uses integer,
+    used_count integer NOT NULL DEFAULT 0,
+    expires_at timestamptz,
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (merchant_id, code)
+);
