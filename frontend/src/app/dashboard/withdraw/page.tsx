@@ -457,7 +457,7 @@ export default function WithdrawPage() {
                           </span>
                         </Listbox.Button>
                         <Transition as={React.Fragment} leave="transition ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
-                          <Listbox.Options className="absolute mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm z-1010 border border-slate-100">
+                          <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] max-h-60 w-(--button-width) overflow-auto overscroll-contain rounded-xl bg-white py-1 text-base shadow-xl ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
                             {accounts.map((acc, accIdx) => {
                               const bankAllowed = isAllowedPayoutBank(acc.bankName);
                               return (

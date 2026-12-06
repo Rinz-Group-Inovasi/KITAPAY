@@ -52,19 +52,19 @@ export default async function DashboardLayout({
   return (
     <AuthProvider serverUser={user}>
       <EnvProvider isSandbox={isSandbox}>
-        <div className="flex min-h-screen bg-slate-50 font-sans overflow-x-hidden">
+        <div className="flex min-h-screen bg-slate-50 font-sans overflow-x-clip">
           <Sidebar isSandbox={isSandbox} />
           <div className="flex-1 flex flex-col min-w-0">
             {isSandbox && (
-               <div className="bg-orange-500 text-white text-xs font-bold py-1.5 px-4 text-center shadow-sm w-full">
-                  MODE SANDBOX - Data transaksi di bawah ini hanyalah uji coba.
-               </div>
+              <div className="bg-orange-500 text-white text-xs font-bold py-1.5 px-4 text-center shadow-sm w-full">
+                MODE SANDBOX - Data transaksi di bawah ini hanyalah uji coba.
+              </div>
             )}
             {/* Top Header */}
             <Topbar initialIsSandbox={isSandbox} kycStatus={kycStatus} defaultName={name} />
 
             {/* > Area Konten Utama dengan Padding Responsif Mobile-First & Ruang Bottom Nav */}
-            <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 relative">
+            <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-[calc(8rem+env(safe-area-inset-bottom))] md:pb-8 relative">
               <ProfileOnboarding />
               <PageTransition key={isSandbox ? 'sandbox' : 'live'}>
                 {children}

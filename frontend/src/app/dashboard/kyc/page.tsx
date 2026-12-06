@@ -43,7 +43,7 @@ export default function KYCPage() {
       } else {
         setKycStatus('UNVERIFIED');
       }
-      
+
       const request = data.data;
       if (request) {
         setRejectionNotes(request.notes || '');
@@ -68,12 +68,12 @@ export default function KYCPage() {
 
   const [updating, setUpdating] = useState(false);
   const [profile, setProfile] = useState<any>(null);
-  
+
   const [ktpUrl, setKtpUrl] = useState<string>('');
   const [nibUrl, setNibUrl] = useState<string>('');
   const [selfieUrl, setSelfieUrl] = useState<string>('');
   const [aktaUrl, setAktaUrl] = useState<string>('');
-  
+
   // Upload states
   const [uploadingKtp, setUploadingKtp] = useState(false);
   const [uploadingNib, setUploadingNib] = useState(false);
@@ -100,9 +100,9 @@ export default function KYCPage() {
       if (savedData) {
         try {
           setProfile(JSON.parse(savedData));
-        } catch(e) {}
+        } catch (e) { }
       }
-      
+
       // Then fetch from Supabase
       fetch('/api/merchant/profile')
         .then(res => res.json())
@@ -122,10 +122,10 @@ export default function KYCPage() {
   }, [user]);
 
   // Determine business type by checking the latest APPROVED profile edit, fallback to profile state
-  const resolvedBusinessType = (profileRequestData?.data?.status === 'APPROVED' && profileRequestData?.data?.payload?.businessType) 
-    ? profileRequestData.data.payload.businessType 
+  const resolvedBusinessType = (profileRequestData?.data?.status === 'APPROVED' && profileRequestData?.data?.payload?.businessType)
+    ? profileRequestData.data.payload.businessType
     : profile?.businessType;
-    
+
   const isPerseroan = resolvedBusinessType === 'perseroan';
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -141,7 +141,7 @@ export default function KYCPage() {
       method: 'POST',
       body: data,
     });
-    
+
     if (!res.ok) {
       const errText = await res.text();
       console.error("Upload error details:", errText);
@@ -179,7 +179,7 @@ export default function KYCPage() {
 
   const submitKycRequest = async () => {
     if (!user || updating) return;
-    
+
     // Basic validation
     if (!formData.nik || !formData.fullName || !formData.address) {
       return toast.error('Mohon lengkapi NIK, Nama Lengkap, dan Alamat.');
@@ -198,7 +198,7 @@ export default function KYCPage() {
     setUpdating(true);
     try {
       const merchantId = getClientMerchantId(user.id);
-      
+
       const documents = [
         { type: 'ktp', url: ktpUrl },
         { type: 'selfie', url: selfieUrl }
@@ -216,7 +216,7 @@ export default function KYCPage() {
           email: user.email,
           businessName: profile?.businessName,
           requestType: 'KYC',
-          payload: { 
+          payload: {
             documents,
             data: formData
           }
@@ -225,7 +225,7 @@ export default function KYCPage() {
 
       if (!res.ok) throw new Error('Gagal mengajukan KYC');
       const json = await res.json();
-      
+
       if (json.autoVerified) {
         toast.success('KTP Anda terverifikasi secara otomatis oleh sistem kami! Fitur Live Mode Anda telah aktif.');
         mutate();
@@ -251,7 +251,7 @@ export default function KYCPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-800">Verifikasi Identitas (KYC)</h1>
         <p className="text-slate-500 text-sm mt-1 mb-4">Lengkapi data diri dan dokumen untuk membuka seluruh fitur Live Mode.</p>
-        
+
         {/* Keamanan Data - Inline Block */}
         <div className="inline-flex items-center gap-2 bg-[#00DDFD]/10 text-[#00b5d1] text-xs font-semibold px-3 py-2 rounded-lg border border-[#00DDFD]/20">
           <ShieldCheck weight="duotone" className="w-4 h-4" />
@@ -261,67 +261,67 @@ export default function KYCPage() {
 
       {/* Status Banner */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row items-center gap-4 text-center md:text-left justify-between">
-            {kycStatus === 'VERIFIED' ? (
-              <>
-                <div className="flex flex-col md:flex-row items-center gap-4">
-                  <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center shrink-0">
-                    <CheckCircle weight="fill" className="w-8 h-8 text-green-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-800 mb-1">Terverifikasi Penuh</h2>
-                    <p className="text-sm text-slate-500">Akun Anda sudah disetujui dan siap menerima pembayaran tanpa batas di mode Live.</p>
-                  </div>
-                </div>
-                <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-green-600">
-                  Status Live: Aktif
-                </div>
-              </>
-            ) : kycStatus === 'PENDING_REVIEW' ? (
-              <>
-                 <div className="flex flex-col md:flex-row items-center gap-4">
-                  <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center shrink-0">
-                    <ArrowsClockwise weight="bold" className="w-8 h-8 text-blue-600 animate-spin" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-800 mb-1">Sedang Ditinjau</h2>
-                    <p className="text-sm text-slate-500">Data KYC Anda sedang diperiksa oleh tim Admin. Mohon kesediaannya menunggu.</p>
-                  </div>
-                </div>
-                <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-blue-600">
-                  Status: Menunggu
-                </div>
-              </>
-            ) : kycStatus === 'REJECTED' ? (
-              <>
-                 <div className="flex flex-col md:flex-row items-center gap-4">
-                  <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center shrink-0">
-                    <XCircle weight="fill" className="w-8 h-8 text-red-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-800 mb-1">Verifikasi Ditolak</h2>
-                    <p className="text-sm text-slate-500">Pengajuan KYC Anda ditolak. Silakan perbaiki data dan ajukan ulang.</p>
-                  </div>
-                </div>
-                <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-red-600">
-                  Status Live: Terkunci
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex flex-col md:flex-row items-center gap-4 text-center md:text-left">
-                  <div className="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center shrink-0">
-                    <Warning weight="duotone" className="w-8 h-8 text-yellow-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-slate-800 mb-1">Belum Terverifikasi</h2>
-                    <p className="text-sm text-slate-500">Akun Anda dalam Mode Live Terbatas (Non-KYC). Selesaikan verifikasi untuk membuka seluruh limit.</p>
-                  </div>
-                </div>
-                <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-yellow-600">
-                  Status Live: Terkunci
-                </div>
-              </>
-            )}
+        {kycStatus === 'VERIFIED' ? (
+          <>
+            <div className="flex flex-col md:flex-row items-center gap-4">
+              <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center shrink-0">
+                <CheckCircle weight="fill" className="w-8 h-8 text-green-600" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-slate-800 mb-1">Terverifikasi Penuh</h2>
+                <p className="text-sm text-slate-500">Akun Anda sudah disetujui dan siap menerima pembayaran tanpa batas di mode Live.</p>
+              </div>
+            </div>
+            <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-green-600">
+              Status Live: Aktif
+            </div>
+          </>
+        ) : kycStatus === 'PENDING_REVIEW' ? (
+          <>
+            <div className="flex flex-col md:flex-row items-center gap-4">
+              <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center shrink-0">
+                <ArrowsClockwise weight="bold" className="w-8 h-8 text-blue-600 animate-spin" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-slate-800 mb-1">Sedang Ditinjau</h2>
+                <p className="text-sm text-slate-500">Data KYC Anda sedang diperiksa oleh tim Admin. Mohon kesediaannya menunggu.</p>
+              </div>
+            </div>
+            <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-blue-600">
+              Status: Menunggu
+            </div>
+          </>
+        ) : kycStatus === 'REJECTED' ? (
+          <>
+            <div className="flex flex-col md:flex-row items-center gap-4">
+              <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center shrink-0">
+                <XCircle weight="fill" className="w-8 h-8 text-red-600" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-slate-800 mb-1">Verifikasi Ditolak</h2>
+                <p className="text-sm text-slate-500">Pengajuan KYC Anda ditolak. Silakan perbaiki data dan ajukan ulang.</p>
+              </div>
+            </div>
+            <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-red-600">
+              Status Live: Terkunci
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-col md:flex-row items-center gap-4 text-center md:text-left">
+              <div className="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center shrink-0">
+                <Warning weight="duotone" className="w-8 h-8 text-yellow-600" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-slate-800 mb-1">Belum Terverifikasi</h2>
+                <p className="text-sm text-slate-500">Akun Anda dalam Mode Live Terbatas (Non-KYC). Selesaikan verifikasi untuk membuka seluruh limit.</p>
+              </div>
+            </div>
+            <div className="bg-slate-50 rounded-xl px-4 py-2 border border-slate-100 text-sm font-bold text-yellow-600">
+              Status Live: Terkunci
+            </div>
+          </>
+        )}
       </div>
 
       {kycStatus === 'REJECTED' && rejectionNotes && (
@@ -341,12 +341,12 @@ export default function KYCPage() {
             <h3 className="font-bold text-slate-800">Informasi Pribadi & Usaha</h3>
             <p className="text-sm text-slate-500 mt-1">Pastikan data yang diisi sesuai dengan dokumen identitas resmi.</p>
           </div>
-          
+
           <div className="p-6 space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label className="block text-sm font-bold text-black mb-2">NIK (Sesuai KTP)</label>
-                <input 
+                <input
                   type="text" name="nik" value={formData.nik} onChange={handleInputChange} disabled={isFormLocked}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00DDFD] focus:border-[#00DDFD] text-black font-semibold disabled:bg-slate-50"
                   placeholder="Contoh: 3171234567890001" maxLength={16}
@@ -354,7 +354,7 @@ export default function KYCPage() {
               </div>
               <div>
                 <label className="block text-sm font-bold text-black mb-2">Nama Lengkap (Sesuai KTP)</label>
-                <input 
+                <input
                   type="text" name="fullName" value={formData.fullName} onChange={handleInputChange} disabled={isFormLocked}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00DDFD] focus:border-[#00DDFD] text-black font-semibold disabled:bg-slate-50"
                   placeholder="Nama lengkap Anda"
@@ -364,7 +364,7 @@ export default function KYCPage() {
 
             <div>
               <label className="block text-sm font-bold text-black mb-2">Alamat Lengkap (Sesuai KTP)</label>
-              <textarea 
+              <textarea
                 name="address" value={formData.address} onChange={handleInputChange} disabled={isFormLocked}
                 className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00DDFD] focus:border-[#00DDFD] text-black font-semibold disabled:bg-slate-50 min-h-25"
                 placeholder="Jalan, RT/RW, Kelurahan, Kecamatan, Kota"
@@ -374,7 +374,7 @@ export default function KYCPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="relative">
                 <label className="block text-sm font-bold text-black mb-2">Tempat Berjualan</label>
-                <Listbox value={SALES_CHANNEL_OPTIONS.find(o => o.id === formData.salesChannel) || SALES_CHANNEL_OPTIONS[0]} onChange={(opt: any) => setFormData({...formData, salesChannel: opt.id})} disabled={isFormLocked}>
+                <Listbox value={SALES_CHANNEL_OPTIONS.find(o => o.id === formData.salesChannel) || SALES_CHANNEL_OPTIONS[0]} onChange={(opt: any) => setFormData({ ...formData, salesChannel: opt.id })} disabled={isFormLocked}>
                   <div className="relative">
                     <Listbox.Button className={`relative w-full cursor-pointer rounded-xl bg-white py-3 pl-4 pr-10 text-left border border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:border-[#00DDFD] focus-visible:ring-[#00DDFD] text-black font-semibold transition-colors ${isFormLocked ? 'bg-slate-50 opacity-80 cursor-not-allowed' : ''}`}>
                       <span className="block truncate">{(SALES_CHANNEL_OPTIONS.find(o => o.id === formData.salesChannel) || SALES_CHANNEL_OPTIONS[0]).name}</span>
@@ -383,7 +383,7 @@ export default function KYCPage() {
                       </span>
                     </Listbox.Button>
                     <Transition as={React.Fragment} leave="transition ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
-                      <Listbox.Options className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
+                      <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] max-h-60 w-(--button-width) overflow-auto overscroll-contain rounded-xl bg-white py-1 text-base shadow-xl ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
                         {SALES_CHANNEL_OPTIONS.map((opt) => (
                           <Listbox.Option key={opt.id} className={({ active }) => `relative cursor-default select-none py-3 pl-10 pr-4 ${active ? 'bg-slate-50 text-slate-900' : 'text-slate-700'}`} value={opt}>
                             {({ selected }) => (
@@ -403,11 +403,11 @@ export default function KYCPage() {
                   </div>
                 </Listbox>
               </div>
-              
+
               {(formData.salesChannel === 'online' || formData.salesChannel === 'both') && (
                 <div>
                   <label className="block text-sm font-bold text-black mb-2">Website / Sosial Media Toko</label>
-                  <input 
+                  <input
                     type="text" name="websiteUrl" value={formData.websiteUrl} onChange={handleInputChange} disabled={isFormLocked}
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00DDFD] focus:border-[#00DDFD] text-black font-semibold disabled:bg-slate-50"
                     placeholder="instagram.com/tokoanda"
@@ -420,7 +420,7 @@ export default function KYCPage() {
               <div className="pt-6 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-bold text-black mb-2">Nomor NPWP Perusahaan</label>
-                  <input 
+                  <input
                     type="text" name="npwp" value={formData.npwp} onChange={handleInputChange} disabled={isFormLocked}
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00DDFD] focus:border-[#00DDFD] text-black font-semibold disabled:bg-slate-50"
                     placeholder="15 / 16 Digit NPWP"
@@ -428,7 +428,7 @@ export default function KYCPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-black mb-2">Nama Direktur Utama</label>
-                  <input 
+                  <input
                     type="text" name="directorName" value={formData.directorName} onChange={handleInputChange} disabled={isFormLocked}
                     className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00DDFD] focus:border-[#00DDFD] text-black font-semibold disabled:bg-slate-50"
                     placeholder="Nama direktur penanggung jawab"
@@ -444,7 +444,7 @@ export default function KYCPage() {
             <h3 className="font-bold text-slate-800">Dokumen Identitas</h3>
             <p className="text-sm text-slate-500 mt-1">Unggah dokumen resmi Anda. Dokumen harus jelas dan terbaca.</p>
           </div>
-          
+
           <div className="divide-y divide-slate-100">
             {/* KTP */}
             <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -525,7 +525,7 @@ export default function KYCPage() {
                 )}
               </div>
             )}
-            
+
             {/* Document 4 - Akta Pendirian */}
             {isPerseroan && (
               <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -555,11 +555,11 @@ export default function KYCPage() {
             )}
           </div>
         </div>
-        
+
         {/* Submit Button */}
         {(!kycStatus || kycStatus === 'UNVERIFIED') && (
           <div className="pt-2 flex justify-end">
-            <button 
+            <button
               disabled={updating}
               onClick={submitKycRequest}
               className="w-full sm:w-auto min-w-50 flex items-center justify-center gap-2 bg-[#00DDFD] text-slate-900 font-bold py-3.5 px-6 rounded-xl hover:bg-[#00c5e3] transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"

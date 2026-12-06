@@ -263,8 +263,9 @@ export default function BankAccountsPage() {
                            leaveTo="opacity-0"
                          >
                            <Listbox.Options
+                             anchor="bottom start"
                              data-lenis-prevent="true"
-                             className="absolute z-2000 mt-2 max-h-60 w-full overflow-y-auto overscroll-contain rounded-xl bg-white py-2 text-base shadow-2xl ring-1 ring-black/5 focus:outline-none sm:text-sm"
+                             className="z-[10000] [--anchor-gap:8px] max-h-60 w-(--button-width) overflow-y-auto overscroll-contain rounded-xl bg-white py-2 text-base shadow-2xl ring-1 ring-black/5 focus:outline-none sm:text-sm"
                            >
                              {BANK_OPTIONS.map((bank, bankIdx) => (
                                <Listbox.Option

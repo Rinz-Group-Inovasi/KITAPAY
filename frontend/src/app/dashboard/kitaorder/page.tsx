@@ -2075,7 +2075,7 @@ export default function KitaOrderPage() {
                               <span>+ Pilih Produk</span>
                               <CaretDown className="w-3 h-3 text-slate-500" />
                             </Listbox.Button>
-                            <Listbox.Options className="absolute right-0 mt-1 w-56 max-h-56 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-30 focus:outline-none">
+                            <Listbox.Options anchor="bottom end" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] w-56 max-h-56 overflow-y-auto overscroll-contain bg-white border border-slate-200 rounded-xl shadow-xl py-1 focus:outline-none">
                               {products.map((p) => (
                                 <Listbox.Option
                                   key={p.code}
@@ -4074,7 +4074,7 @@ export default function KitaOrderPage() {
                         </span>
                         <CaretDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       </Listbox.Button>
-                      <Listbox.Options className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-30 focus:outline-none">
+                      <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] w-(--button-width) bg-white border border-slate-200 rounded-xl shadow-xl py-1 focus:outline-none">
                         {[
                           { id: 'digital' as const, label: 'Digital (Instan)' },
                           { id: 'physical' as const, label: 'Fisik (Butuh Alamat)' },
@@ -4265,7 +4265,7 @@ export default function KitaOrderPage() {
                         </span>
                         <CaretDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       </Listbox.Button>
-                      <Listbox.Options className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-30 focus:outline-none">
+                      <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] w-(--button-width) max-h-52 overflow-y-auto overscroll-contain bg-white border border-slate-200 rounded-xl shadow-xl py-1 focus:outline-none">
                         {orders
                           .filter((o) => o.status === 'UNPAID')
                           .map((o) => (
@@ -4498,7 +4498,7 @@ export default function KitaOrderPage() {
                         leaveFrom="opacity-100"
                         leaveTo="opacity-0"
                       >
-                        <Listbox.Options className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-xs shadow-xl ring-1 ring-black/5 focus:outline-none">
+                        <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] max-h-60 w-(--button-width) overflow-auto overscroll-contain rounded-xl bg-white py-1 text-xs shadow-xl ring-1 ring-black/5 focus:outline-none">
                           {ROLE_OPTIONS.map((option) => (
                             <Listbox.Option
                               key={option.id}

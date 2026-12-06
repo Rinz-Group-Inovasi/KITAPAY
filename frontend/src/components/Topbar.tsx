@@ -266,7 +266,7 @@ export function Topbar({ initialIsSandbox, kycStatus, defaultName }: TopbarProps
             </button>
           </div>
           
-          <div className="flex-1 overflow-y-auto px-4 py-6 pb-24" data-lenis-prevent="true">
+          <div className="flex-1 overflow-y-auto px-4 py-6 pb-[calc(7rem+env(safe-area-inset-bottom))]" data-lenis-prevent="true">
             <CompactNavList
               isSandbox={initialIsSandbox}
               onNavigate={() => setIsMobileMenuOpen(false)}

@@ -37,7 +37,7 @@ export default function ProfileOnboarding() {
       const merchantId = getClientMerchantId(user.id);
       const profileKey = `kitapay_profile_${merchantId}`;
       const saved = localStorage.getItem(profileKey);
-      
+
       // Fetch securely via API to bypass RLS
       fetch('/api/merchant/profile')
         .then(async res => {
@@ -51,15 +51,15 @@ export default function ProfileOnboarding() {
             if (data.business_name && data.business_name !== 'My Business') {
               setBusinessName(data.business_name);
             }
-            
+
             // If already fully set up in DB, we can skip
             if (data.status === 'ACTIVE' || data.business_name !== 'My Business') {
-               localStorage.setItem(profileKey, 'synced');
-               setChecking(false);
-               return;
+              localStorage.setItem(profileKey, 'synced');
+              setChecking(false);
+              return;
             }
           }
-          
+
           if (!saved || saved !== 'synced') {
             setIsOpen(true);
           }
@@ -71,7 +71,7 @@ export default function ProfileOnboarding() {
     } else {
       setChecking(false);
     }
-    
+
     return () => { isMounted = false; };
   }, [user, loading]);
 
@@ -82,20 +82,20 @@ export default function ProfileOnboarding() {
     if (!user) return;
     const merchantId = getClientMerchantId(user.id);
     const profileKey = `kitapay_profile_${merchantId}`;
-    
+
     // Save to LocalStorage for instant UI updates and to store fields not yet in DB schema
     const profileData = { ownerName, businessName, businessType };
     localStorage.setItem(profileKey, 'synced');
     localStorage.setItem(profileKey + '_data', JSON.stringify(profileData));
     setIsOpen(false);
-    
+
     // Sync with Supabase securely via API!
     await fetch('/api/merchant/profile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ businessName, ownerName, businessType })
     });
-    
+
     // Dispatch an event so KYC page can refresh immediately if it's already mounted
     window.dispatchEvent(new Event('profileUpdated'));
   };
@@ -104,9 +104,9 @@ export default function ProfileOnboarding() {
     <div className="fixed inset-0 z-100 flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4">
       <div className="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-300">
         <div className={cn("w-16 h-16 rounded-2xl flex items-center justify-center mb-6", isSandbox ? "bg-orange-100 text-orange-500" : "bg-[#00DDFD]/10 text-[#00b5d1]")}>
-           <User weight="duotone" className="w-8 h-8" />
+          <User weight="duotone" className="w-8 h-8" />
         </div>
-        
+
         <h2 className="text-2xl font-bold text-slate-800 mb-2">Lengkapi Profil Anda</h2>
         <p className="text-sm text-slate-500 mb-6">Sebelum mulai menggunakan KitaPay, beri tahu kami sedikit tentang usaha Anda.</p>
 
@@ -115,12 +115,12 @@ export default function ProfileOnboarding() {
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">Nama Lengkap Pemilik</label>
             <div className="relative">
               <User weight="duotone" className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input 
-                required 
-                type="text" 
+              <input
+                required
+                type="text"
                 value={ownerName}
                 onChange={e => setOwnerName(e.target.value)}
-                placeholder="Sesuai KTP" 
+                placeholder="Sesuai KTP"
                 className={cn(
                   "w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 text-slate-900 font-medium bg-slate-50 focus:bg-white transition-colors",
                   isSandbox ? "focus:ring-orange-500" : "focus:ring-[#00DDFD]"
@@ -128,17 +128,17 @@ export default function ProfileOnboarding() {
               />
             </div>
           </div>
-          
+
           <div>
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">Nama Usaha / Bisnis</label>
             <div className="relative">
               <Storefront weight="duotone" className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input 
-                required 
-                type="text" 
+              <input
+                required
+                type="text"
                 value={businessName}
                 onChange={e => setBusinessName(e.target.value)}
-                placeholder="Contoh: Toko Berkah" 
+                placeholder="Contoh: Toko Berkah"
                 className={cn(
                   "w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 text-slate-900 font-medium bg-slate-50 focus:bg-white transition-colors",
                   isSandbox ? "focus:ring-orange-500" : "focus:ring-[#00DDFD]"
@@ -146,7 +146,7 @@ export default function ProfileOnboarding() {
               />
             </div>
           </div>
-          
+
           <div className="relative z-50">
             <label className="block text-sm font-semibold text-slate-700 mb-1.5">Tipe Usaha</label>
             <Listbox value={BUSINESS_TYPE_OPTIONS.find(o => o.id === businessType)} onChange={(opt: any) => setBusinessType(opt.id)}>
@@ -162,7 +162,7 @@ export default function ProfileOnboarding() {
                   </span>
                 </Listbox.Button>
                 <Transition as={React.Fragment} leave="transition ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
-                  <Listbox.Options className="absolute mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
+                  <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] max-h-60 w-(--button-width) overflow-auto overscroll-contain rounded-xl bg-white py-1 text-base shadow-xl ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
                     {BUSINESS_TYPE_OPTIONS.map((opt) => (
                       <Listbox.Option key={opt.id} className={({ active }) => `relative cursor-default select-none py-3 pl-10 pr-4 ${active ? 'bg-slate-50 text-slate-900' : 'text-slate-700'}`} value={opt}>
                         {({ selected }) => (
@@ -188,8 +188,8 @@ export default function ProfileOnboarding() {
               "w-full rounded-xl py-3.5 font-bold transition-colors flex items-center justify-center gap-2 shadow-sm",
               isSandbox ? "bg-orange-500 text-white hover:bg-orange-600" : "bg-[#00DDFD] text-slate-900 hover:bg-[#00c5e3]"
             )}>
-               <span>Simpan Profil</span>
-               <CheckCircle weight="bold" className="w-5 h-5" />
+              <span>Simpan Profil</span>
+              <CheckCircle weight="bold" className="w-5 h-5" />
             </button>
           </div>
         </form>

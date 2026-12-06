@@ -25,7 +25,7 @@ export default function ProfilePage() {
     merchantId && user ? `${API_BASE_URL}/requests/latest/${merchantId}?requestType=PROFILE_EDIT` : null,
     fetcher
   );
-  
+
   // Form states
   const [ownerName, setOwnerName] = useState('');
   const [businessName, setBusinessName] = useState('');
@@ -41,46 +41,46 @@ export default function ProfilePage() {
   useEffect(() => {
     let isMounted = true;
     if (!user) return;
-    
+
     const merchantId = getClientMerchantId(user.id);
     const profileKey = `kitapay_profile_${merchantId}`;
     const editKey = `kitapay_profile_edit_${merchantId}`;
-    
+
     const savedData = localStorage.getItem(profileKey + '_data');
     const pending = localStorage.getItem(editKey);
-    
+
     if (pending) {
       try {
         const p = JSON.parse(pending);
         setOwnerName(p.ownerName || '');
         setBusinessName(p.businessName || '');
         setBusinessType(p.businessType || 'perorangan');
-      } catch(e) {}
+      } catch (e) { }
     } else if (savedData) {
       try {
         const p = JSON.parse(savedData);
         setOwnerName(p.ownerName || '');
         setBusinessName(p.businessName || '');
         setBusinessType(p.businessType || 'perorangan');
-      } catch(e) {}
+      } catch (e) { }
     }
-    
+
     // Always fetch latest from API
     fetch('/api/merchant/profile')
       .then(res => res.json())
       .then(data => {
         if (!isMounted) return;
         if (data && !data.error) {
-           if (data.business_name && data.business_name !== 'My Business') setBusinessName(data.business_name);
-           if (data.owner_name) setOwnerName(data.owner_name);
-           if (data.business_type) setBusinessType(data.business_type);
+          if (data.business_name && data.business_name !== 'My Business') setBusinessName(data.business_name);
+          if (data.owner_name) setOwnerName(data.owner_name);
+          if (data.business_type) setBusinessType(data.business_type);
         }
         setLoading(false);
       })
       .catch(() => {
         if (isMounted) setLoading(false);
       });
-      
+
     return () => { isMounted = false; };
   }, [user]);
 
@@ -108,7 +108,7 @@ export default function ProfilePage() {
         try {
           const saved = localStorage.getItem(dataKey);
           if (saved && saved !== 'synced') savedProfile = JSON.parse(saved);
-        } catch {}
+        } catch { }
 
         const p = latestReq.payload;
         if (
@@ -131,20 +131,20 @@ export default function ProfilePage() {
     e.preventDefault();
     if (!user || isSubmitting) return;
     setIsSubmitting(true);
-    
+
     const savedData = localStorage.getItem(`kitapay_profile_${merchantId}_data`);
     let oldProfile = null;
-    try { if (savedData) oldProfile = JSON.parse(savedData); } catch(e) {}
-    
+    try { if (savedData) oldProfile = JSON.parse(savedData); } catch (e) { }
+
     const isChangedToPerseroan = oldProfile && oldProfile.businessType !== 'perseroan' && businessType === 'perseroan';
-    
-    const newProfile = { 
-      ownerName, 
-      businessName, 
+
+    const newProfile = {
+      ownerName,
+      businessName,
       businessType,
       businessTypeChangedToPerseroan: isChangedToPerseroan
     };
-    
+
     try {
       const res = await fetch(`${API_BASE_URL}/requests/submit`, {
         method: 'POST',
@@ -189,11 +189,11 @@ export default function ProfilePage() {
       {hasPendingEdit && (
         <div className="bg-yellow-50 text-yellow-800 p-6 rounded-2xl border border-yellow-200 space-y-4">
           <div className="flex items-start space-x-4">
-             <Warning weight="duotone" className="w-6 h-6 text-yellow-600 shrink-0 mt-0.5" />
-             <div>
-               <p className="font-bold text-lg">Menunggu Persetujuan Admin</p>
-               <p className="mt-1 text-sm text-yellow-700">Pengajuan perubahan profil Anda sedang ditinjau. Form profil terkunci dan tidak dapat diedit lagi hingga pengajuan ini diproses.</p>
-             </div>
+            <Warning weight="duotone" className="w-6 h-6 text-yellow-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-lg">Menunggu Persetujuan Admin</p>
+              <p className="mt-1 text-sm text-yellow-700">Pengajuan perubahan profil Anda sedang ditinjau. Form profil terkunci dan tidak dapat diedit lagi hingga pengajuan ini diproses.</p>
+            </div>
           </div>
         </div>
       )}
@@ -204,34 +204,34 @@ export default function ProfilePage() {
             <label className="block text-sm font-bold text-black mb-2">Nama Lengkap Pemilik</label>
             <div className="relative">
               <User weight="bold" className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-              <input 
-                required 
+              <input
+                required
                 disabled={hasPendingEdit}
-                type="text" 
+                type="text"
                 value={ownerName}
                 onChange={e => setOwnerName(e.target.value)}
-                className="w-full pl-12 pr-4 py-3.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white disabled:opacity-60 disabled:cursor-not-allowed" 
+                className="w-full pl-12 pr-4 py-3.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
             <p className="text-xs text-slate-500 mt-2">Pastikan sesuai dengan Kartu Tanda Penduduk (KTP).</p>
           </div>
-          
+
           <div>
             <label className="block text-sm font-bold text-black mb-2">Nama Usaha / Bisnis</label>
             <div className="relative">
               <Storefront weight="bold" className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-              <input 
-                required 
+              <input
+                required
                 disabled={hasPendingEdit}
-                type="text" 
+                type="text"
                 value={businessName}
                 onChange={e => setBusinessName(e.target.value)}
-                className="w-full pl-12 pr-4 py-3.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white disabled:opacity-60 disabled:cursor-not-allowed" 
+                className="w-full pl-12 pr-4 py-3.5 rounded-xl border border-slate-300 focus:outline-none focus:border-[#00DDFD] focus:ring-1 focus:ring-[#00DDFD] text-black font-semibold bg-white disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
             <p className="text-xs text-slate-500 mt-2">Nama yang akan muncul di halaman pembayaran (*Checkout*).</p>
           </div>
-          
+
           <div className="relative z-50">
             <label className="block text-sm font-bold text-black mb-2">Tipe Usaha</label>
             <Listbox value={BUSINESS_TYPE_OPTIONS.find(o => o.id === businessType)} onChange={(opt: any) => setBusinessType(opt.id)} disabled={hasPendingEdit}>
@@ -244,7 +244,7 @@ export default function ProfilePage() {
                   </span>
                 </Listbox.Button>
                 <Transition as={React.Fragment} leave="transition ease-in duration-100" leaveFrom="opacity-100" leaveTo="opacity-0">
-                  <Listbox.Options className="absolute mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
+                  <Listbox.Options anchor="bottom start" data-lenis-prevent="true" className="z-[10000] [--anchor-gap:4px] max-h-60 w-(--button-width) overflow-auto overscroll-contain rounded-xl bg-white py-1 text-base shadow-xl ring-1 ring-black/5 focus:outline-none sm:text-sm border border-slate-100">
                     {BUSINESS_TYPE_OPTIONS.map((opt) => (
                       <Listbox.Option key={opt.id} className={({ active }) => `relative cursor-default select-none py-3 pl-10 pr-4 ${active ? 'bg-slate-50 text-slate-900' : 'text-slate-700'}`} value={opt}>
                         {({ selected }) => (
@@ -268,22 +268,22 @@ export default function ProfilePage() {
 
           {!hasPendingEdit && (
             <div className="pt-4 border-t border-slate-100">
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={isSubmitting}
                 className="w-full bg-slate-900 text-white rounded-xl py-4 font-bold hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 shadow-sm disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                 {isSubmitting ? (
-                   <>
-                     <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                     Memproses...
-                   </>
-                 ) : (
-                   <>
-                     <CheckCircle weight="bold" className="w-5 h-5" />
-                     <span>Ajukan Perubahan Profil</span>
-                   </>
-                 )}
+                {isSubmitting ? (
+                  <>
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                    Memproses...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle weight="bold" className="w-5 h-5" />
+                    <span>Ajukan Perubahan Profil</span>
+                  </>
+                )}
               </button>
             </div>
           )}
