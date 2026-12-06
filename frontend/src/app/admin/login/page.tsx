@@ -93,7 +93,7 @@ export default function AdminLogin() {
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Login Admin KitaPay</h1>
           <p className="text-sm text-slate-500">
-            Masuk menggunakan akun Google Admin resmi (<span className="font-semibold text-slate-700">kitapay.sayangku@gmail.com</span>).
+            Masuk menggunakan akun Google Admin resmi KitaPay.
           </p>
         </div>
 
