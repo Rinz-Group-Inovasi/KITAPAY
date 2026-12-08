@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Wallet } from '@phosphor-icons/react';
+import { Wallet, ShieldCheck } from '@phosphor-icons/react';
 import AES256Seal from '@/components/AES256Seal';
 
 export default function PricingPage() {
@@ -210,30 +210,12 @@ export default function PricingPage() {
                     <span className="block text-xs text-slate-400">Bebas Biaya Admin (Rp 0)</span>
                   </td>
                 </tr>
-
-                <tr className="hover:bg-slate-50/60 transition-colors bg-slate-50/30">
-                  <td className="py-4 px-5">
-                    <span className="font-semibold text-slate-900 block">Ketentuan & Limit</span>
-                    <span className="text-xs text-slate-400">Minimal Rp 10.000 • Maksimal Rp 2.000.000 / transaksi</span>
-                  </td>
-                  <td className="py-4 px-5">
-                    <span className="font-semibold text-slate-900 text-sm block">Limit Akun Merchant</span>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Non-KYC maks. Rp 500.000 / bulan • Verified KYC tanpa batas kuota bulanan
-                    </p>
-                  </td>
-                  <td className="py-4 px-5 text-right">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                      Rp 0 Admin
-                    </span>
-                  </td>
-                </tr>
               </tbody>
             </table>
           </div>
 
           {/* Mobile Card-List View */}
-          <div className="md:hidden space-y-3">
+          <div className="md:hidden">
             <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pencairan Instan</span>
@@ -256,15 +238,68 @@ export default function PricingPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </section>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-1.5">
+        {/* > Section 3: Ketentuan & Limit Akun (Terpisah dari Tabel Penarikan) */}
+        <section>
+          <div className="mb-3 sm:mb-4">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 mb-1 flex items-center gap-2">
+              <span className="p-1 sm:p-1.5 bg-white border border-slate-200 rounded-lg shadow-2xs inline-flex items-center">
+                <ShieldCheck weight="bold" className="text-slate-800 w-4 h-4" />
+              </span>
+              <span>Ketentuan &amp; Limit Akun</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500">
+              Batas nominal transaksi dan penarikan dana berdasarkan status verifikasi KYC merchant:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Ketentuan & Limit</span>
-                <span className="text-[11px] font-semibold text-slate-600">Rp 10rb – Rp 2jt / trx</span>
+                <span className="font-bold text-slate-900 text-sm sm:text-base">Akun Non-KYC</span>
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60">
+                  Limit Terbatas
+                </span>
               </div>
-              <p className="text-xs text-slate-600">
-                Non-KYC maks. <span className="font-semibold text-slate-800">Rp 500.000/bulan</span> • Verified KYC tanpa batas kuota bulanan.
-              </p>
+              <dl className="space-y-2 text-xs sm:text-sm">
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100">
+                  <dt className="text-slate-500">Maks. per Transaksi</dt>
+                  <dd className="font-semibold text-slate-900">Rp 500.000</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100">
+                  <dt className="text-slate-500">Omzet Live Bulanan</dt>
+                  <dd className="font-semibold text-slate-900">Maks. Rp 5.000.000 / bulan</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-slate-500">Penarikan Dana</dt>
+                  <dd className="font-semibold text-slate-900 text-right">Min. Rp 10.000 • Maks. Rp 500.000 / bulan</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 text-sm sm:text-base">Akun Terverifikasi (KYC)</span>
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                  Verified
+                </span>
+              </div>
+              <dl className="space-y-2 text-xs sm:text-sm">
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100">
+                  <dt className="text-slate-500">Limit Transaksi &amp; Omzet</dt>
+                  <dd className="font-semibold text-emerald-600">Tanpa Batas</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-100">
+                  <dt className="text-slate-500">Penarikan per Transaksi</dt>
+                  <dd className="font-semibold text-slate-900">Rp 10.000 – Rp 2.000.000</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-slate-500">Kuota Penarikan Bulanan</dt>
+                  <dd className="font-semibold text-emerald-600">Tanpa Batas</dd>
+                </div>
+              </dl>
             </div>
           </div>
         </section>
