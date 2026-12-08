@@ -168,7 +168,7 @@ export default function PricingPage() {
               <span>Penarikan Dana (Pencairan ke Rekening)</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-500">
-              Cairkan saldo penjualan ke rekening bank atau dompet digital Anda secara fleksibel:
+              Cairkan saldo penjualan secara instan ke Bank Jago, SeaBank, GoPay, atau DANA tanpa biaya admin:
             </p>
           </div>
 
@@ -186,67 +186,46 @@ export default function PricingPage() {
                 <tr className="hover:bg-slate-50/60 transition-colors">
                   <td className="py-4 px-5">
                     <span className="font-semibold text-slate-900 block">Pencairan Instan</span>
-                    <span className="text-xs text-slate-400">Proses 1-15 menit</span>
-                  </td>
-                  <td className="py-4 px-5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-7 px-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-center shadow-2xs">
-                        <img src="/logos/jago-logo.svg" alt="Bank Jago" className="h-3.5 w-auto object-contain" />
-                      </div>
-                      <span className="font-semibold text-slate-900 text-sm">Bank Jago / Jago Syariah</span>
-                    </div>
-                  </td>
-                  <td className="py-4 px-5 text-right">
-                    <span className="font-bold text-emerald-600 text-base">Gratis 3x</span>
-                    <span className="block text-xs text-slate-400">per bulan (lalu Rp 2.000)</span>
-                  </td>
-                </tr>
-
-                <tr className="hover:bg-slate-50/60 transition-colors">
-                  <td className="py-4 px-5">
-                    <span className="font-semibold text-slate-900 block">Pencairan Instan</span>
-                    <span className="text-xs text-slate-400">Proses 1-15 menit</span>
+                    <span className="text-xs text-slate-400">Senin–Jumat, 09.00–20.00 WIB • Proses 1–15 menit</span>
                   </td>
                   <td className="py-4 px-5">
                     <div>
-                      <span className="font-semibold text-slate-900 text-sm block mb-1.5">Bank Lain & E-Wallet</span>
+                      <span className="font-semibold text-slate-900 text-sm block mb-1.5">Bank Jago, SeaBank, GoPay & DANA</span>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {[
-                          { name: 'BCA', src: '/logos/bca-logo.svg' },
-                          { name: 'Mandiri', src: '/logos/mandiri-logo.svg' },
-                          { name: 'BRI', src: '/logos/bri-logo.svg' },
-                          { name: 'BNI', src: '/logos/bni-logo.svg' },
-                          { name: 'BSI', src: '/logos/bsi-logo.svg' },
+                          { name: 'Bank Jago', src: '/logos/jago-logo.svg' },
                           { name: 'SeaBank', src: '/logos/seabank-logo.svg' },
-                          { name: 'DANA', src: '/logos/dana-logo.svg' },
                           { name: 'GoPay', src: '/logos/gopay-logo.svg' },
-                          { name: 'OVO', src: '/logos/ovo-logo.svg' },
-                          { name: 'ShopeePay', src: '/logos/shopeepay-logo.svg' },
+                          { name: 'DANA', src: '/logos/dana-logo.svg' },
                         ].map((b) => (
-                          <div key={b.name} className="h-6 px-1.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-center" title={b.name}>
-                            <img src={b.src} alt={b.name} className="h-3 max-w-9 w-auto object-contain" />
+                          <div key={b.name} className="h-6 px-2 bg-slate-50 border border-slate-200 rounded flex items-center justify-center" title={b.name}>
+                            <img src={b.src} alt={b.name} className="h-3 max-w-10 w-auto object-contain" />
                           </div>
                         ))}
                       </div>
                     </div>
                   </td>
-                  <td className="py-4 px-5 text-right font-bold text-slate-900 text-base">
-                    Rp 2.000 <span className="block text-xs font-normal text-slate-400">per transaksi</span>
+                  <td className="py-4 px-5 text-right">
+                    <span className="font-bold text-emerald-600 text-base">Gratis</span>
+                    <span className="block text-xs text-slate-400">Bebas Biaya Admin (Rp 0)</span>
                   </td>
                 </tr>
 
                 <tr className="hover:bg-slate-50/60 transition-colors bg-slate-50/30">
                   <td className="py-4 px-5">
-                    <span className="font-semibold text-slate-900 block">Penarikan Terjadwal</span>
-                    <span className="text-xs text-slate-400">Pengajuan Jumat (09.00–20.00 WIB), cair Sabtu</span>
+                    <span className="font-semibold text-slate-900 block">Ketentuan & Limit</span>
+                    <span className="text-xs text-slate-400">Minimal Rp 10.000 • Maksimal Rp 2.000.000 / transaksi</span>
                   </td>
                   <td className="py-4 px-5">
-                    <span className="font-semibold text-slate-900 text-sm">Semua Rekening Bank di Indonesia</span>
-                    <p className="text-xs text-slate-500 mt-0.5">Mendukung 140+ bank umum dan bank syariah nasional</p>
+                    <span className="font-semibold text-slate-900 text-sm block">Limit Akun Merchant</span>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Non-KYC maks. Rp 500.000 / bulan • Verified KYC tanpa batas kuota bulanan
+                    </p>
                   </td>
                   <td className="py-4 px-5 text-right">
-                    <span className="font-bold text-emerald-600 text-base">Gratis</span>
-                    <span className="block text-xs text-slate-400">Bebas Biaya Admin</span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                      Rp 0 Admin
+                    </span>
                   </td>
                 </tr>
               </tbody>
@@ -258,56 +237,34 @@ export default function PricingPage() {
             <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pencairan Instan</span>
-                <span className="text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">Gratis 3x / bulan</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <div className="h-7 px-2 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0">
-                  <img src="/logos/jago-logo.svg" alt="Bank Jago" className="h-3.5 w-auto object-contain" />
-                </div>
-                <div>
-                  <span className="font-bold text-slate-900 text-sm block">Bank Jago / Jago Syariah</span>
-                  <span className="text-[11px] text-slate-400">Proses 1-15 menit (lalu Rp 2.000/trx)</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pencairan Instan</span>
-                <span className="text-xs font-extrabold text-slate-900">Rp 2.000 <span className="text-[10px] text-slate-400 font-normal">/ transaksi</span></span>
+                <span className="text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">Gratis (Rp 0)</span>
               </div>
               <div>
-                <span className="font-bold text-slate-900 text-sm block mb-1.5">Bank Lain & E-Wallet</span>
+                <span className="font-bold text-slate-900 text-sm block">Bank Jago, SeaBank, GoPay & DANA</span>
+                <span className="text-[11px] text-slate-400 block mb-2">Senin–Jumat, 09.00–20.00 WIB • Proses 1–15 menit</span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {[
-                    { name: 'BCA', src: '/logos/bca-logo.svg' },
-                    { name: 'Mandiri', src: '/logos/mandiri-logo.svg' },
-                    { name: 'BRI', src: '/logos/bri-logo.svg' },
-                    { name: 'BNI', src: '/logos/bni-logo.svg' },
-                    { name: 'BSI', src: '/logos/bsi-logo.svg' },
+                    { name: 'Bank Jago', src: '/logos/jago-logo.svg' },
                     { name: 'SeaBank', src: '/logos/seabank-logo.svg' },
-                    { name: 'DANA', src: '/logos/dana-logo.svg' },
                     { name: 'GoPay', src: '/logos/gopay-logo.svg' },
-                    { name: 'OVO', src: '/logos/ovo-logo.svg' },
-                    { name: 'ShopeePay', src: '/logos/shopeepay-logo.svg' },
+                    { name: 'DANA', src: '/logos/dana-logo.svg' },
                   ].map((b) => (
                     <div key={b.name} className="h-5 px-1.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-center">
-                      <img src={b.src} alt={b.name} className="h-2.5 max-w-8 w-auto object-contain" />
+                      <img src={b.src} alt={b.name} className="h-2.5 max-w-9 w-auto object-contain" />
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-2">
+            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Penarikan Terjadwal</span>
-                <span className="text-xs font-bold text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">Gratis (Rp 0)</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Ketentuan & Limit</span>
+                <span className="text-[11px] font-semibold text-slate-600">Rp 10rb – Rp 2jt / trx</span>
               </div>
-              <div>
-                <span className="font-bold text-slate-900 text-sm block">Semua Rekening Bank di Indonesia</span>
-                <p className="text-[11px] text-slate-500 mt-0.5">Pengajuan hari Jumat (09.00–20.00 WIB), cair Sabtu (140+ bank)</p>
-              </div>
+              <p className="text-xs text-slate-600">
+                Non-KYC maks. <span className="font-semibold text-slate-800">Rp 500.000/bulan</span> • Verified KYC tanpa batas kuota bulanan.
+              </p>
             </div>
           </div>
         </section>
