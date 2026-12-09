@@ -1240,7 +1240,9 @@ export default function KitaOrderPage() {
     if (!confirmed) return;
 
     try {
-      const res = await fetch(`${BOT_API_BASE_URL}/products/${merchantId}/${prod.id || prod.code}`, {
+      const targetId = encodeURIComponent(prod.id || prod.code);
+      const codeQuery = prod.code ? `?code=${encodeURIComponent(prod.code)}` : '';
+      const res = await fetch(`${BOT_API_BASE_URL}/products/${merchantId}/${targetId}${codeQuery}`, {
         method: 'DELETE',
       });
       const text = await res.text();
@@ -1258,6 +1260,7 @@ export default function KitaOrderPage() {
       }
 
       if (res.ok && json.success) {
+        setProducts((prev) => prev.filter((item) => item.id !== prod.id && item.code !== prod.code));
         toast.success(`Produk "${prod.name}" berhasil dihapus`);
         await fetchProducts();
       } else {
