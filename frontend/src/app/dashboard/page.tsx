@@ -71,31 +71,7 @@ export default function DashboardPage() {
   const [bankCode, setBankCode] = useState('BCA');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
-  const [chargeFeeToCustomer, setChargeFeeToCustomer] = useState(false);
-
-  useEffect(() => {
-    if (data && data.chargeFeeToCustomer !== undefined) {
-      setChargeFeeToCustomer(data.chargeFeeToCustomer);
-    }
-  }, [data]);
-
-  const handleToggleFeeSetting = async () => {
-    if (!merchantId) return;
-    const newStatus = !chargeFeeToCustomer;
-    setChargeFeeToCustomer(newStatus); // optimistic UI
-    try {
-      await fetch(`${API_BASE_URL}/merchant/settings/${merchantId}?env=${env}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chargeFeeToCustomer: newStatus })
-      });
-      toast.success(newStatus ? 'Biaya kini dibebankan ke pelanggan' : 'Biaya kini ditanggung merchant');
-      mutate();
-    } catch (e) {
-      setChargeFeeToCustomer(!newStatus); // revert
-      toast.error('Gagal menyimpan pengaturan');
-    }
-  };
+  const chargeFeeToCustomer = Boolean(data?.chargeFeeToCustomer);
 
   // Kalkulasi gross real-time (Skema Flat Rp 1.500 & 1,5%)
   let calculatedGross = Number(amount) || 0;
@@ -234,31 +210,6 @@ export default function DashboardPage() {
             <p className="text-sm text-slate-500 font-medium mb-2">Total Transaksi</p>
             <h3 className="text-2xl font-bold text-slate-800"><CountUpNumber value={transactionCount} prefix="" /></h3>
             <p className="text-xs text-slate-400 mt-2 font-medium">(Semua pembayaran yang udah beres)</p>
-          </div>
-        </section>
-
-        {/* Global Settings */}
-        <section>
-          <div className="flex items-center justify-between mb-4">
-             <h2 className="text-lg font-semibold text-slate-800">Pengaturan Toko</h2>
-          </div>
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-slate-800 mb-1">Pembeli bayar biaya layanan</h3>
-              <p className="text-xs text-slate-500">Kalau aktif, biaya layanan ditanggung pembeli. Uang yang kamu terima tetap utuh.</p>
-            </div>
-            <button 
-              onClick={handleToggleFeeSetting}
-              className={cn(
-                "relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none",
-                chargeFeeToCustomer ? (isSandbox ? "bg-orange-500" : "bg-[#00DDFD]") : "bg-slate-200"
-              )}
-            >
-              <span className={cn(
-                "inline-block h-4 w-4 transform rounded-full bg-white transition-transform",
-                chargeFeeToCustomer ? "translate-x-6" : "translate-x-1"
-              )} />
-            </button>
           </div>
         </section>
 

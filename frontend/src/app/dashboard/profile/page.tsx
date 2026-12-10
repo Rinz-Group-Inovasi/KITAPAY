@@ -11,16 +11,19 @@ const BUSINESS_TYPE_OPTIONS = [
   { id: 'perseroan', name: 'Perseroan Berbadan Hukum (PT / CV)' }
 ];
 import { useAuth } from '@/components/AuthProvider';
+import { useEnv } from '@/components/EnvProvider';
 import { useToast } from '@/components/ToastProvider';
 import useSWR from 'swr';
 import { API_BASE_URL, fetcher } from '@/lib/api';
 
 export default function ProfilePage() {
   const { user } = useAuth();
+  const isSandbox = useEnv();
   const router = useRouter();
   const toast = useToast();
 
   const merchantId = user ? getClientMerchantId(user.id) : null;
+  const env = isSandbox ? 'sandbox' : 'live';
   const { data: requestData, mutate: mutateRequest } = useSWR(
     merchantId && user ? `${API_BASE_URL}/requests/latest/${merchantId}?requestType=PROFILE_EDIT` : null,
     fetcher
@@ -37,6 +40,8 @@ export default function ProfilePage() {
 
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [chargeFeeToCustomer, setChargeFeeToCustomer] = useState(false);
+  const [savingFeeSetting, setSavingFeeSetting] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -74,6 +79,9 @@ export default function ProfilePage() {
           if (data.business_name && data.business_name !== 'My Business') setBusinessName(data.business_name);
           if (data.owner_name) setOwnerName(data.owner_name);
           if (data.business_type) setBusinessType(data.business_type);
+          if (typeof data.charge_fee_to_customer === 'boolean') {
+            setChargeFeeToCustomer(data.charge_fee_to_customer);
+          }
         }
         setLoading(false);
       })
@@ -171,6 +179,28 @@ export default function ProfilePage() {
       toast.error('Terjadi kesalahan saat mengajukan perubahan profil.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // > Simpan Perubahan Toggle Bebankan Biaya Pemrosesan ke Pembeli
+  const handleToggleFeeSetting = async () => {
+    if (!merchantId || savingFeeSetting) return;
+    const newStatus = !chargeFeeToCustomer;
+    setChargeFeeToCustomer(newStatus);
+    setSavingFeeSetting(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/merchant/settings/${merchantId}?env=${env}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chargeFeeToCustomer: newStatus })
+      });
+      if (!res.ok) throw new Error('Gagal menyimpan pengaturan');
+      toast.success(newStatus ? 'Biaya pemrosesan kini dibebankan ke pembeli' : 'Biaya pemrosesan kini ditanggung merchant');
+    } catch {
+      setChargeFeeToCustomer(!newStatus);
+      toast.error('Gagal menyimpan pengaturan biaya pemrosesan');
+    } finally {
+      setSavingFeeSetting(false);
     }
   };
 
@@ -289,6 +319,47 @@ export default function ProfilePage() {
           )}
         </form>
       </div>
+
+      {/* > Pengaturan Biaya Pemrosesan Transaksi */}
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">Pengaturan Pembayaran</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Perubahan di bagian ini langsung aktif tanpa perlu persetujuan admin.</p>
+        </div>
+        <div className="bg-white rounded-2xl shadow-2xs border border-slate-200 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 id="fee-setting-label" className="text-sm font-bold text-slate-900">
+              Bebankan biaya pemrosesan ke pembeli
+            </h3>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              Jika aktif, biaya pemrosesan ditanggung pembeli saat checkout. Saldo yang kamu terima tetap utuh sesuai harga produk.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={chargeFeeToCustomer}
+            aria-labelledby="fee-setting-label"
+            disabled={savingFeeSetting}
+            onClick={handleToggleFeeSetting}
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] self-start sm:self-center shrink-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00DDFD] focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                chargeFeeToCustomer
+                  ? (isSandbox ? 'bg-orange-500' : 'bg-[#00DDFD]')
+                  : 'bg-slate-200'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                  chargeFeeToCustomer ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

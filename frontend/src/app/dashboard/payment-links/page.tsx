@@ -1511,7 +1511,7 @@ export default function PaymentLinksPage() {
                 </div>
 
                 <p className="text-[11px] text-slate-400">
-                  Biaya layanan mengikuti pengaturan toggle umum di halaman Dashboard.
+                  Biaya layanan mengikuti pengaturan di halaman Pengaturan Profil.
                 </p>
 
                 <div className="flex items-center gap-2 pt-2">
@@ -1965,7 +1965,7 @@ export default function PaymentLinksPage() {
               </div>
 
               <p className="text-[11px] text-slate-400">
-                Biaya layanan mengikuti pengaturan toggle umum di halaman Dashboard.
+                Biaya layanan mengikuti pengaturan di halaman Pengaturan Profil.
               </p>
             </div>
 
