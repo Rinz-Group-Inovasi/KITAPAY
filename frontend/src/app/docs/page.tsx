@@ -182,6 +182,7 @@ export default function DocsPage() {
             { id: 'authentication', label: 'Auth' },
             { id: 'errors', label: 'Errors' },
             { id: 'create-payment', label: 'Create Payment' },
+            { id: 'fee-estimate', label: 'Fee Estimate' },
             { id: 'get-payment', label: 'Retrieve' },
             { id: 'snap-ui', label: 'Snap UI' },
             { id: 'webhooks', label: 'Webhooks' },
@@ -214,6 +215,7 @@ export default function DocsPage() {
               <h4 className="font-semibold text-slate-900 mb-3 px-2">Payments API</h4>
               <ul className="space-y-1">
                 <li><button onClick={() => scrollTo('create-payment')} className="block w-full text-left px-2 py-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-md transition-colors">Create Payment</button></li>
+                <li><button onClick={() => scrollTo('fee-estimate')} className="block w-full text-left px-2 py-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-md transition-colors">Fee Estimate</button></li>
                 <li><button onClick={() => scrollTo('get-payment')} className="block w-full text-left px-2 py-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-md transition-colors">Retrieve Payment</button></li>
               </ul>
             </div>
@@ -454,6 +456,83 @@ const data = await response.json();`
                   <li><code>transaction.status</code> <span className="text-xs font-mono text-slate-400 mx-2">string</span> Current status (e.g. <code>PENDING</code>, <code>PAID</code>).</li>
                   <li><code>transaction.qris_string</code> <span className="text-xs font-mono text-slate-400 mx-2">string</span> The raw QRIS string for generating a QR code (if applicable).</li>
                   <li><code>transaction.expires_at</code> <span className="text-xs font-mono text-slate-400 mx-2">string (ISO 8601)</span> The timestamp when the payment expires.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          {/* SECTION: FEE ESTIMATE */}
+          <section id="fee-estimate" className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-12 xl:gap-20 mb-24 border-b border-slate-100 pb-24">
+            <div className="prose prose-slate max-w-none">
+              <div className="flex items-center gap-3 mb-6">
+                <h2 className="text-2xl font-semibold tracking-tight text-slate-900 m-0">Calculate Service Fee</h2>
+                <span className="px-2.5 py-1 text-xs font-bold rounded-md bg-sky-100 text-sky-700">GET</span>
+              </div>
+              <p className="text-slate-600 leading-relaxed mb-8">
+                Calculates the estimated service fee and final transaction total for a given nominal amount based on your active merchant configuration, before generating a QRIS payment session.
+              </p>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 font-mono text-sm text-slate-800 mb-8 flex items-center gap-3">
+                <span className="text-sky-600 font-bold">GET</span>
+                <span>https://apikita.rinzgroup.web.id/v1/payments/fee-estimate?amount=50000</span>
+              </div>
+
+              <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-4 border-b border-slate-200 pb-2">Query Parameters</h3>
+              <div className="divide-y divide-slate-100 text-sm mb-8">
+                <div className="py-4">
+                  <div className="flex items-baseline gap-2 mb-1">
+                    <code className="text-slate-900 font-semibold font-mono">amount</code>
+                    <span className="text-slate-400 text-xs font-mono">integer</span>
+                    <span className="text-red-500 text-xs font-medium ml-auto">required</span>
+                  </div>
+                  <p className="text-slate-600 m-0">Base transaction amount in IDR (minimum 1000).</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="xl:sticky xl:top-24 self-start space-y-6">
+              <CodeTabs
+                title="Request"
+                tabs={[
+                  {
+                    label: 'cURL',
+                    language: 'bash',
+                    code: `curl -X GET "https://apikita.rinzgroup.web.id/v1/payments/fee-estimate?amount=50000" \\
+  -H "Authorization: Bearer sk_test_your_secret_key"`
+                  },
+                  {
+                    label: 'Node.js',
+                    language: 'javascript',
+                    code: `const response = await fetch('https://apikita.rinzgroup.web.id/v1/payments/fee-estimate?amount=50000', {
+  method: 'GET',
+  headers: {
+    'Authorization': 'Bearer sk_test_your_secret_key'
+  }
+});
+
+const data = await response.json();`
+                  }
+                ]}
+              />
+
+              <CodeBlock
+                language="json"
+                title="Response"
+                code={`{
+  "success": true,
+  "amount": 50000,
+  "serviceFee": 1500,
+  "totalAmount": 51500,
+  "currency": "IDR"
+}`}
+              />
+              <div className="mt-4 text-sm text-slate-600 bg-slate-50 border border-slate-100 p-4 rounded-xl">
+                <h4 className="font-semibold text-slate-900 mb-2">Response Data Types</h4>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li><code>amount</code> <span className="text-xs font-mono text-slate-400 mx-2">integer</span> Base transaction amount in IDR.</li>
+                  <li><code>serviceFee</code> <span className="text-xs font-mono text-slate-400 mx-2">integer</span> Calculated service fee in IDR (<code>0</code> when no additional fee applies).</li>
+                  <li><code>totalAmount</code> <span className="text-xs font-mono text-slate-400 mx-2">integer</span> Final payable total (<code>amount + serviceFee</code>).</li>
+                  <li><code>currency</code> <span className="text-xs font-mono text-slate-400 mx-2">string</span> Currency code (<code>IDR</code>).</li>
                 </ul>
               </div>
             </div>

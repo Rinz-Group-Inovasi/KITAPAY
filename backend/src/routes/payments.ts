@@ -91,6 +91,47 @@ router.post('/create', createPaymentLimiter, requireMerchantOrApiKey, async (req
     }
 });
 
+router.get('/fee-estimate', requireMerchantOrApiKey, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    try {
+        const merchantId = req.authMerchantId!;
+        const rawAmount = Number(req.query.amount);
+
+        if (!Number.isFinite(rawAmount) || rawAmount < 1000) {
+            return res.status(400).json({ error: 'Minimum transaction amount is Rp 1.000' });
+        }
+
+        const amount = Math.round(rawAmount);
+        const { data: merchant } = await supabaseAdmin
+            .from('merchants')
+            .select('verification_status, charge_fee_to_customer')
+            .eq('id', merchantId)
+            .single();
+
+        if (!merchant) {
+            return res.status(404).json({ error: 'Merchant tidak ditemukan.' });
+        }
+        if (merchant.verification_status === 'BANNED' || merchant.verification_status === 'SUSPENDED') {
+            return res.status(403).json({ error: 'Akun merchant ini telah diblokir karena pelanggaran keamanan.' });
+        }
+
+        let serviceFee = 0;
+        if (merchant.charge_fee_to_customer) {
+            const totalAmount = amount <= 100000 ? amount + 1500 : Math.ceil(amount / 0.985);
+            serviceFee = totalAmount - amount;
+        }
+
+        return res.status(200).json({
+            success: true,
+            amount,
+            serviceFee,
+            totalAmount: amount + serviceFee,
+            currency: 'IDR'
+        });
+    } catch (error: any) {
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 router.get('/:id', async (req: Request, res: Response): Promise<any> => {
     try {
         const { id } = req.params;
