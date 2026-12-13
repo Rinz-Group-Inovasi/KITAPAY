@@ -78,6 +78,7 @@ app.get('/api/security/aes-status', (req, res) => {
 });
 
 app.use('/api/payments', paymentRoutes);
+app.use('/v1/payments', paymentRoutes);
 app.use('/api/payouts', payoutRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/admin', adminRoutes);
