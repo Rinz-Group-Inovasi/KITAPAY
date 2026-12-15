@@ -1,10 +1,51 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
 import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin } from '../middleware/auth';
 import { decryptKycPayload, decryptRequestPayload } from '../utils/kycCrypto';
 
 const router = Router();
+
+// > Rate Limit Ketat untuk Endpoint Autentikasi Admin (Maks 5 Percobaan / 15 Menit per IP)
+const adminAuthLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Terlalu banyak percobaan login admin. Coba lagi dalam 15 menit.' }
+});
+
+// > Validasi URL Bukti Transfer (Wajib HTTPS dari Cloudinary Milik KitaPay atau Supabase Storage Resmi)
+function isValidTransferProofUrl(rawUrl: unknown): boolean {
+    if (typeof rawUrl !== 'string') return false;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > 2048) return false;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:') return false;
+
+        const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+        if (parsed.hostname === 'res.cloudinary.com') {
+            if (cloudName && !parsed.pathname.startsWith(`/${cloudName}/`)) {
+                return false;
+            }
+            return /^\/[^/]+\/(image|raw|auto)\/upload\/.+/.test(parsed.pathname);
+        }
+
+        const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+        if (supabaseUrl) {
+            const sbHost = new URL(supabaseUrl).hostname;
+            if (parsed.hostname === sbHost && parsed.pathname.startsWith('/storage/v1/object/')) {
+                return true;
+            }
+        }
+
+        return false;
+    } catch {
+        return false;
+    }
+}
 
 // 1. Admin System Status (Check if claimed)
 router.get('/status', async (req, res) => {
@@ -23,7 +64,7 @@ router.get('/status', async (req, res) => {
 });
 
 // 1.1 Claim Admin Account
-router.post('/claim', async (req, res) => {
+router.post('/claim', adminAuthLimiter, async (req, res) => {
     try {
         const { email, password } = req.body;
         if (!email || !password) {
@@ -57,8 +98,8 @@ router.post('/claim', async (req, res) => {
     }
 });
 
-// 1.2 Admin Login (Basic)
-router.post('/login', async (req, res) => {
+// 1.2 Admin Login (Rate-Limited, Scrypt-Only)
+router.post('/login', adminAuthLimiter, async (req, res) => {
     try {
         const { email, password } = req.body;
         
@@ -83,7 +124,7 @@ router.post('/login', async (req, res) => {
 });
 
 // 1.3 Admin Login via Google OAuth (verifies Supabase JWT server-side)
-router.post('/google-login', async (req, res) => {
+router.post('/google-login', adminAuthLimiter, async (req, res) => {
     try {
         const { accessToken } = req.body || {};
         if (!accessToken) {
@@ -163,6 +204,7 @@ router.get('/requests/history', async (req, res) => {
             `)
             .in('request_type', ['KYC', 'PROFILE_EDIT', 'BANK_ACCOUNT_ADD', 'WITHDRAWAL'])
             .neq('status', 'PENDING')
+            .neq('status', 'SOFT_DELETED')
             .order('updated_at', { ascending: false });
 
         if (error) {
@@ -188,6 +230,7 @@ router.get('/withdrawals/history', async (req, res) => {
                 )
             `)
             .eq('request_type', 'WITHDRAWAL')
+            .neq('status', 'SOFT_DELETED')
             .order('updated_at', { ascending: false });
 
         if (error) {
@@ -362,8 +405,8 @@ router.post('/requests/:id/approve', async (req, res) => {
                 console.log(`[Simulated Email] To: ${request.merchants?.email} | Subject: Profile Edit Approved`);
             }
         } else if (request.request_type === 'WITHDRAWAL') {
-            if (!bukti_transfer) {
-                return res.status(400).json({ error: 'Bukti transfer harus diunggah untuk penarikan' });
+            if (!bukti_transfer || !isValidTransferProofUrl(bukti_transfer)) {
+                return res.status(400).json({ error: 'URL bukti transfer tidak valid. Wajib unggah melalui sistem upload resmi KitaPay.' });
             }
             
             // Update payload with bukti_transfer
@@ -554,7 +597,8 @@ router.get('/finance', async (req, res) => {
             supabaseAdmin
                 .from('merchant_requests')
                 .select('merchant_id, status, payload, created_at')
-                .eq('request_type', 'WITHDRAWAL'),
+                .eq('request_type', 'WITHDRAWAL')
+                .neq('status', 'SOFT_DELETED'),
             supabaseAdmin
                 .from('merchants')
                 .select('id, business_name, email, verification_status, available_balance, pending_balance')

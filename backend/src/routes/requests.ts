@@ -178,6 +178,7 @@ router.get('/latest/:merchantId', requireMerchantAuth, async (req, res) => {
             .from('merchant_requests')
             .select('*')
             .eq('merchant_id', merchantId)
+            .neq('status', 'SOFT_DELETED')
             .order('created_at', { ascending: false })
             .limit(1);
 
@@ -206,6 +207,7 @@ router.get('/all/:merchantId', requireMerchantAuth, async (req, res) => {
             .from('merchant_requests')
             .select('*')
             .eq('merchant_id', merchantId)
+            .neq('status', 'SOFT_DELETED')
             .order('created_at', { ascending: false });
 
         if (requestType) {

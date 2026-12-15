@@ -66,6 +66,7 @@ router.get('/dashboard/:merchantId', async (req, res) => {
             .select('*')
             .eq('merchant_id', merchantId)
             .eq('is_sandbox', isSandbox)
+            .neq('status', 'SOFT_DELETED')
             .order('created_at', { ascending: false })
             .limit(5);
         
@@ -308,6 +309,7 @@ router.get('/transactions/:merchantId', async (req: Request, res: Response): Pro
             .select('*')
             .eq('merchant_id', merchantId)
             .eq('is_sandbox', isSandbox)
+            .neq('status', 'SOFT_DELETED')
             .order('created_at', { ascending: false })
             .range(offset, offset + limit - 1);
 

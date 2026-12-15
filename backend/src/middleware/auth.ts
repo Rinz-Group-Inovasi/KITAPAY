@@ -8,11 +8,11 @@ export interface AuthenticatedRequest extends Request {
   authAdmin?: { id: string; email: string; role: string };
 }
 
-// > Ambil Secret Signing Token Admin dari Environment
+// > Ambil Secret Signing Token Admin dari Environment (Wajib ADMIN_JWT_SECRET Terpisah)
 function getAdminSigningSecret(): string {
-  const secret = process.env.ADMIN_JWT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  if (!secret) {
-    throw new Error('Missing ADMIN_JWT_SECRET or SUPABASE_SERVICE_ROLE_KEY');
+  const secret = (process.env.ADMIN_JWT_SECRET || '').trim();
+  if (!secret || secret.length < 32) {
+    throw new Error('Missing or weak ADMIN_JWT_SECRET (minimum 32 characters required)');
   }
   return secret;
 }
@@ -24,20 +24,14 @@ export function hashAdminPassword(password: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
-// > Verifikasi Password Admin (Scrypt dengan Timing-Safe Comparison)
+// > Verifikasi Password Admin (Hanya Scrypt dengan Timing-Safe Comparison, Tanpa Fallback Plaintext)
 export function verifyAdminPassword(password: string, storedHash: string): boolean {
-  if (!storedHash) return false;
-  if (storedHash.startsWith('scrypt$')) {
-    const [, salt, expectedHex] = storedHash.split('$');
-    if (!salt || !expectedHex) return false;
-    const derivedHex = crypto.scryptSync(password, salt, 64).toString('hex');
-    if (derivedHex.length !== expectedHex.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(derivedHex, 'hex'), Buffer.from(expectedHex, 'hex'));
-  }
-  // shortcut: fallback plaintext hanya untuk kompatibilitas akun demo lama, wajib migrasi ke scrypt
-  const a = Buffer.from(password);
-  const b = Buffer.from(storedHash);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!storedHash || !storedHash.startsWith('scrypt$')) return false;
+  const [, salt, expectedHex] = storedHash.split('$');
+  if (!salt || !expectedHex) return false;
+  const derivedHex = crypto.scryptSync(password, salt, 64).toString('hex');
+  if (derivedHex.length !== expectedHex.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(derivedHex, 'hex'), Buffer.from(expectedHex, 'hex'));
 }
 
 // > Terbitkan Signed Token Sesi Admin (HMAC-SHA256, Berlaku 12 Jam)
