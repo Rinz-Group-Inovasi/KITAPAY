@@ -492,15 +492,16 @@ const data = await response.json();`
 
             <div className="xl:sticky xl:top-24 self-start space-y-6">
               <CodeTabs
-                title="Request"
                 tabs={[
                   {
+                    id: 'curl',
                     label: 'cURL',
                     language: 'bash',
                     code: `curl -X GET "https://apikita.rinzgroup.web.id/v1/payments/fee-estimate?amount=50000" \\
   -H "Authorization: Bearer sk_test_your_secret_key"`
                   },
                   {
+                    id: 'nodejs',
                     label: 'Node.js',
                     language: 'javascript',
                     code: `const response = await fetch('https://apikita.rinzgroup.web.id/v1/payments/fee-estimate?amount=50000', {
