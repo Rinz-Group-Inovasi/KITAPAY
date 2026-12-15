@@ -5,17 +5,23 @@ import { getSupabaseAdmin } from '@/lib/supabase/client';
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
+  const oauthError = searchParams.get('error_description') || searchParams.get('error');
   const next = searchParams.get('next') ?? '/dashboard';
+  let failureReason = oauthError || (code ? 'unknown' : 'missing-code');
 
   if (code) {
-    const supabase = await createClientServer();
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-    
-    if (error) {
-      console.error('exchangeCodeForSession error:', error);
-    }
-    
-    if (!error && data.user) {
+    try {
+      const supabase = await createClientServer();
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+
+      if (error) {
+        console.error('exchangeCodeForSession error:', error);
+        failureReason = error.message || error.code || 'exchange-failed';
+      } else if (!data?.user) {
+        failureReason = 'no-user';
+      }
+
+      if (!error && data.user) {
       // Auto-register merchant if not exists
       const admin = getSupabaseAdmin();
       const { data: existingMerchant } = await admin
@@ -65,9 +71,16 @@ export async function GET(request: Request) {
       }
 
       return response;
+      }
+    } catch (err: any) {
+      console.error('auth callback exception:', err);
+      failureReason = err?.message || 'callback-exception';
     }
   }
 
-  // return the user to an error page with some instructions
-  return NextResponse.redirect(`${origin}/login?error=auth-failed`);
+  // return the user to an error page with diagnostic reason
+  const failUrl = new URL(`${origin}/login`);
+  failUrl.searchParams.set('error', 'auth-failed');
+  failUrl.searchParams.set('reason', failureReason.slice(0, 120));
+  return NextResponse.redirect(failUrl);
 }
