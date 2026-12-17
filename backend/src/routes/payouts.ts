@@ -4,6 +4,7 @@ import { PayoutRequest } from '../payments/types';
 import { supabaseAdmin } from '../supabase';
 import { requireMerchantOrApiKey, AuthenticatedRequest } from '../middleware/auth';
 import { NON_KYC_LIMITS, isAllowedPayoutBank, getMerchantMonthlyUsage } from '../utils/kycLimits';
+import { logSecurityEvent } from '../utils/securityAudit';
 
 const router = Router();
 
@@ -136,6 +137,17 @@ router.post('/request', requireMerchantOrApiKey, async (req: AuthenticatedReques
                 payout_type: payoutType,
                 status: 'PENDING'
             });
+
+        logSecurityEvent({
+            req,
+            severity: amount >= 1000000 ? 'HIGH' : 'INFO',
+            category: 'PAYOUT_EVENT',
+            event: 'PAYOUT_REQUESTED',
+            actorType: 'MERCHANT',
+            actorId: merchantId,
+            statusCode: 201,
+            details: { requestId: request.id, amount: payoutReceived, bankCode, accountNumber, accountName, isSandbox }
+        });
 
         return res.status(201).json({ success: true, request });
     } catch (error: any) {

@@ -5,6 +5,7 @@ import { validateSafeWebhookUrl } from '../utils/urlValidator';
 import { requireMerchantAuth } from '../middleware/auth';
 import { NON_KYC_LIMITS, getMerchantMonthlyUsage } from '../utils/kycLimits';
 import { settleMerchantTransactions } from '../utils/settlement';
+import { logSecurityEvent } from '../utils/securityAudit';
 
 const router = Router();
 
@@ -179,6 +180,16 @@ router.put('/webhook-settings/:merchantId', async (req, res) => {
             })
             .eq('id', merchantId);
         if (error) throw error;
+        logSecurityEvent({
+            req,
+            severity: 'HIGH',
+            category: 'WEBHOOK_CHANGE',
+            event: 'WEBHOOK_URL_UPDATED',
+            actorType: 'MERCHANT',
+            actorId: merchantId,
+            statusCode: 200,
+            details: { webhookUrl: webhookUrl || null, sandboxWebhookUrl: sandboxWebhookUrl || null }
+        });
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: 'Internal server error' });
@@ -241,7 +252,18 @@ router.post('/api-keys/:merchantId/generate', async (req, res) => {
             .eq('id', merchantId);
             
         if (error) throw error;
-        
+
+        logSecurityEvent({
+            req,
+            severity: 'HIGH',
+            category: 'API_KEY_EVENT',
+            event: 'API_KEY_ROTATED',
+            actorType: 'MERCHANT',
+            actorId: merchantId,
+            statusCode: 200,
+            details: { keyType: type }
+        });
+
         // Only return rawKey once
         res.json({ success: true, key: rawKey });
     } catch (err) {

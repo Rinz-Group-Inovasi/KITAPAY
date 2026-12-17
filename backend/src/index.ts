@@ -17,6 +17,7 @@ import paymentLinkRoutes from './routes/paymentLinks';
 import publicPayRoutes from './routes/publicPay';
 import { runAES256SelfTest } from './utils/aes256';
 import { runGlobalLiveSettlement } from './utils/settlement';
+import { securityRequestMiddleware } from './utils/securityAudit';
 
 dotenv.config();
 
@@ -50,6 +51,9 @@ app.use(express.json({
         req.rawBody = buf.toString('utf8');
     }
 }));
+
+// > Middleware Audit Keamanan Otomatis (Catat 401/403/429 & Anomali Endpoint API)
+app.use(securityRequestMiddleware);
 
 app.get('/health', (req, res) => {
     res.status(200).json({ status: 'ok', service: 'Kitapay Backend', version: '2.0.2' });

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
 import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin } from '../middleware/auth';
 import { decryptKycPayload, decryptRequestPayload } from '../utils/kycCrypto';
+import { logSecurityEvent } from '../utils/securityAudit';
 
 const router = Router();
 
@@ -114,12 +115,30 @@ router.post('/google-login', adminAuthLimiter, async (req, res) => {
             .maybeSingle();
 
         if (adminErr || !adminRow) {
+            logSecurityEvent({
+                req,
+                severity: 'HIGH',
+                category: 'AUTH_FAILURE',
+                event: 'ADMIN_GOOGLE_LOGIN_DENIED',
+                actorType: 'ANONYMOUS',
+                actorId: verifiedEmail,
+                statusCode: 403
+            });
             return res.status(403).json({
                 error: `Email ${verifiedEmail} tidak terdaftar sebagai Admin KitaPay.`
             });
         }
 
         const admin = { id: adminRow.id, email: adminRow.email, role: 'SUPER_ADMIN' };
+        logSecurityEvent({
+            req,
+            severity: 'INFO',
+            category: 'ADMIN_ACTION',
+            event: 'ADMIN_GOOGLE_LOGIN_SUCCESS',
+            actorType: 'ADMIN',
+            actorId: admin.email,
+            statusCode: 200
+        });
         return res.status(200).json({
             success: true,
             admin,
@@ -288,6 +307,14 @@ router.post('/merchants/:id/impersonate', async (req, res) => {
         }
 
         // 3. Return the action_link to the frontend
+        logSecurityEvent({
+            req,
+            severity: 'CRITICAL',
+            category: 'ADMIN_ACTION',
+            event: 'ADMIN_IMPERSONATE_MERCHANT',
+            statusCode: 200,
+            details: { targetMerchantId: id, targetEmail: merchant.email, redirectTo: redirectTo || null }
+        });
         return res.status(200).json({ link: data.properties.action_link });
     } catch (err: any) {
         console.error('Impersonate error:', err);
@@ -380,6 +407,14 @@ router.post('/requests/:id/approve', async (req, res) => {
             }
         } else if (request.request_type === 'WITHDRAWAL') {
             if (!bukti_transfer || !isValidTransferProofUrl(bukti_transfer)) {
+                logSecurityEvent({
+                    req,
+                    severity: 'CRITICAL',
+                    category: 'SUSPICIOUS_REQUEST',
+                    event: 'INVALID_TRANSFER_PROOF_URL',
+                    statusCode: 400,
+                    details: { requestId: id, merchantId: request.merchant_id, providedUrl: String(bukti_transfer || '') }
+                });
                 return res.status(400).json({ error: 'URL bukti transfer tidak valid. Wajib unggah melalui sistem upload resmi KitaPay.' });
             }
             
@@ -422,6 +457,14 @@ router.post('/requests/:id/approve', async (req, res) => {
                     }
                 }
 
+            logSecurityEvent({
+                req,
+                severity: 'HIGH',
+                category: 'ADMIN_ACTION',
+                event: 'ADMIN_APPROVE_WITHDRAWAL',
+                statusCode: 200,
+                details: { requestId: id, merchantId: request.merchant_id, amount: updatedPayload.amount, bank: updatedPayload.bankCode }
+            });
             return res.status(200).json({ success: true });
         }
 
@@ -741,6 +784,40 @@ router.get('/finance', async (req, res) => {
     } catch (err: any) {
         console.error('Admin finance error:', err);
         return res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// > Ambil Daftar Log Audit Keamanan untuk Panel Admin (Terbaru di Atas)
+router.get('/security-logs', async (req, res) => {
+    try {
+        const severity = typeof req.query.severity === 'string' ? req.query.severity.toUpperCase() : '';
+        const category = typeof req.query.category === 'string' ? req.query.category.toUpperCase() : '';
+        const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
+
+        let query = supabaseAdmin
+            .from('security_audit_logs')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(limit);
+
+        if (severity && ['INFO', 'WARN', 'HIGH', 'CRITICAL'].includes(severity)) {
+            query = query.eq('severity', severity);
+        }
+        if (category && category !== 'ALL') {
+            query = query.eq('category', category);
+        }
+
+        const { data, error } = await query;
+        if (error) {
+            if (error.code === '42P01') {
+                return res.status(200).json({ logs: [], tableMissing: true });
+            }
+            throw error;
+        }
+        return res.status(200).json({ logs: data || [], tableMissing: false });
+    } catch (err: any) {
+        console.error('Fetch security logs error:', err);
+        return res.status(500).json({ error: 'Gagal memuat log keamanan' });
     }
 });
 

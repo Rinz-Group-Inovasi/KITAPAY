@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { Users, FileText, CheckCircle, WarningCircle, ShieldCheck, SignOut, Clock, Headset, ChartLineUp } from '@phosphor-icons/react';
+import { Users, FileText, CheckCircle, WarningCircle, ShieldCheck, ShieldWarning, SignOut, Clock, Headset, ChartLineUp } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -131,6 +131,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <ShieldCheck weight={pathname === '/admin/audit' ? "fill" : "regular"} className="w-5 h-5" />
                 Audit Penarikan
+              </Link>
+              {/* > Tautan Log Audit Keamanan Sistem */}
+              <Link 
+                href="/admin/security-logs" 
+                className={cn(
+                  "flex items-center gap-3 px-4 py-3 rounded-xl font-bold transition-all text-sm mt-1 border border-rose-200 bg-rose-50",
+                  pathname === '/admin/security-logs' ? "bg-rose-700 text-white shadow-sm border-transparent" : "text-rose-700 hover:bg-rose-100 hover:text-rose-900"
+                )}
+              >
+                <ShieldWarning weight={pathname === '/admin/security-logs' ? "fill" : "regular"} className="w-5 h-5" />
+                Log Keamanan
               </Link>
             </>
           )}

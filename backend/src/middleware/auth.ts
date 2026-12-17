@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import { supabaseAdmin } from '../supabase';
+import { logSecurityEvent, trackSessionFingerprint } from '../utils/securityAudit';
 
 export interface AuthenticatedRequest extends Request {
   authMerchantId?: string;
@@ -73,6 +74,7 @@ export async function requireAdmin(req: AuthenticatedRequest, res: Response, nex
       const verified = verifyAdminToken(adminToken);
       if (verified) {
         req.authAdmin = verified;
+        trackSessionFingerprint(req, 'ADMIN', verified.email);
         return next();
       }
     }
@@ -90,6 +92,7 @@ export async function requireAdmin(req: AuthenticatedRequest, res: Response, nex
           .maybeSingle();
         if (adminRow) {
           req.authAdmin = { id: adminRow.id, email: adminRow.email, role: 'SUPER_ADMIN' };
+          trackSessionFingerprint(req, 'ADMIN', adminRow.email);
           return next();
         }
       }
@@ -121,10 +124,21 @@ export async function requireMerchantAuth(req: AuthenticatedRequest, res: Respon
     ).trim();
 
     if (requestedMerchantId && requestedMerchantId !== userId) {
+      logSecurityEvent({
+        req,
+        severity: 'CRITICAL',
+        category: 'AUTH_FAILURE',
+        event: 'IDOR_ATTEMPT',
+        actorType: 'MERCHANT',
+        actorId: userId,
+        statusCode: 403,
+        details: { targetMerchantId: requestedMerchantId }
+      });
       return res.status(403).json({ error: 'Forbidden: Akses ditolak untuk merchant lain.' });
     }
 
     req.authMerchantId = userId;
+    trackSessionFingerprint(req, 'MERCHANT', userId);
     return next();
   } catch {
     return res.status(401).json({ error: 'Unauthorized' });
@@ -179,10 +193,21 @@ export async function requireMerchantOrApiKey(req: AuthenticatedRequest, res: Re
 
     const bodyMerchantId = String(req.body?.merchantId || '').trim();
     if (bodyMerchantId && bodyMerchantId !== userId) {
+      logSecurityEvent({
+        req,
+        severity: 'CRITICAL',
+        category: 'AUTH_FAILURE',
+        event: 'IDOR_ATTEMPT',
+        actorType: 'MERCHANT',
+        actorId: userId,
+        statusCode: 403,
+        details: { targetMerchantId: bodyMerchantId }
+      });
       return res.status(403).json({ error: 'Forbidden: Tidak dapat bertindak atas nama merchant lain.' });
     }
 
     req.authMerchantId = userId;
+    trackSessionFingerprint(req, 'MERCHANT', userId);
     return next();
   } catch {
     return res.status(401).json({ error: 'Unauthorized' });
@@ -197,6 +222,7 @@ export async function requireMerchantOrAdmin(req: AuthenticatedRequest, res: Res
       const verified = verifyAdminToken(adminToken);
       if (verified) {
         req.authAdmin = verified;
+        trackSessionFingerprint(req, 'ADMIN', verified.email);
         return next();
       }
     }
