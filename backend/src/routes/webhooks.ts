@@ -3,6 +3,7 @@ import { getPaymentProvider, DokuProvider } from '../payments';
 import { supabaseAdmin } from '../supabase';
 import { validateSafeWebhookUrl } from '../utils/urlValidator';
 import { sendPaymentLinkWhatsAppReceipt } from '../services/whatsappNotifier';
+import { requireMerchantAuth, AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
 
@@ -308,7 +309,7 @@ router.post('/doku', async (req: Request, res: Response): Promise<any> => {
     }
 });
 
-router.get('/logs/:merchantId', async (req, res) => {
+router.get('/logs/:merchantId', requireMerchantAuth, async (req, res) => {
     try {
         const { merchantId } = req.params;
         const env = req.query.env as string;
@@ -336,14 +337,16 @@ router.get('/logs/:merchantId', async (req, res) => {
     }
 });
 
-router.post('/resend/:transactionId', async (req: Request, res: Response): Promise<any> => {
+router.post('/resend/:transactionId', requireMerchantAuth, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
         const { transactionId } = req.params;
+        const authMerchantId = req.authMerchantId!;
 
         const { data: tx, error: fetchError } = await supabaseAdmin
             .from('transactions')
             .select('*')
             .eq('id', transactionId)
+            .eq('merchant_id', authMerchantId)
             .single();
 
         if (fetchError || !tx) {
@@ -405,12 +408,10 @@ router.post('/resend/:transactionId', async (req: Request, res: Response): Promi
 });
 
 // Sandbox 1-click webhook simulation for developers
-router.post('/sandbox-test', async (req: Request, res: Response): Promise<any> => {
+router.post('/sandbox-test', requireMerchantAuth, async (req: AuthenticatedRequest, res: Response): Promise<any> => {
     try {
-        const { merchantId, amount } = req.body || {};
-        if (!merchantId) {
-            return res.status(400).json({ error: 'merchantId wajib diisi' });
-        }
+        const { amount } = req.body || {};
+        const merchantId = req.authMerchantId!;
 
         const { data: merchantData } = await supabaseAdmin
             .from('merchants')

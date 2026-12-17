@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'path';
 import { v2 as cloudinary } from 'cloudinary';
+import { requireMerchantOrAdmin } from '../middleware/auth';
 
 const router = Router();
 
@@ -28,8 +29,8 @@ const upload = multer({
   },
 });
 
-// > Bungkus Multer Agar Error Ukuran/Tipe File Mengembalikan JSON yang Jelas
-router.post('/', (req, res, next) => {
+// > Bungkus Multer Agar Error Ukuran/Tipe File Mengembalikan JSON yang Jelas (Wajib Login Merchant/Admin)
+router.post('/', requireMerchantOrAdmin, (req, res, next) => {
   upload.single('file')(req, res, (err: any) => {
     if (err) {
       const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;

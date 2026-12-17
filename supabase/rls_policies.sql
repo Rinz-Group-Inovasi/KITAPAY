@@ -106,3 +106,22 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- 8. Blokir Seluruh RPC / SQL Function di Schema `public` dari `PUBLIC`, `anon`, dan `authenticated`
+-- (Termasuk `simulate_payment_transaction` agar TIDAK BISA dipanggil langsung via /rest/v1/rpc/!)
+DO $$
+DECLARE
+  fn record;
+BEGIN
+  FOR fn IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', fn.sig);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', fn.sig);
+  END LOOP;
+END $$;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;
+

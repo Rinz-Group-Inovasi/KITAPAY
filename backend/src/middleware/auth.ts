@@ -189,3 +189,32 @@ export async function requireMerchantOrApiKey(req: AuthenticatedRequest, res: Re
   }
 }
 
+// > Middleware Autentikasi Gabungan (Merchant Supabase JWT atau Sesi Admin) untuk Upload File
+export async function requireMerchantOrAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<any> {
+  try {
+    const adminToken = String(req.headers['x-admin-token'] || '').trim();
+    if (adminToken) {
+      const verified = verifyAdminToken(adminToken);
+      if (verified) {
+        req.authAdmin = verified;
+        return next();
+      }
+    }
+
+    const authHeader = String(req.headers.authorization || '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (bearer && !bearer.startsWith('sk_live_') && !bearer.startsWith('sk_test_')) {
+      const { data: userData, error } = await supabaseAdmin.auth.getUser(bearer);
+      const userId = userData?.user?.id;
+      if (!error && userId) {
+        req.authMerchantId = userId;
+        return next();
+      }
+    }
+
+    return res.status(401).json({ error: 'Unauthorized: Wajib login merchant atau admin.' });
+  } catch {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+}
+

@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { supabaseAdmin } from '../supabase';
+import { requireMerchantAuth } from '../middleware/auth';
 
 const router = Router();
 
-router.get('/:merchantId', async (req: Request, res: Response): Promise<any> => {
+router.get('/:merchantId', requireMerchantAuth, async (req: Request, res: Response): Promise<any> => {
     try {
         const merchantId = req.params.merchantId;
         const isSandbox = req.query.env === 'sandbox';

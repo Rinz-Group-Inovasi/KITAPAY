@@ -47,6 +47,26 @@ function isValidTransferProofUrl(rawUrl: unknown): boolean {
     }
 }
 
+// > Validasi URL Redirect Impersonate (Hanya Izinkan Domain Resmi KitaPay / Localhost Dev)
+function isAllowedImpersonateRedirect(rawUrl: unknown): boolean {
+    if (typeof rawUrl !== 'string') return false;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+    try {
+        const parsed = new URL(trimmed);
+        const host = parsed.hostname.toLowerCase();
+        if (parsed.protocol === 'https:' && (host === 'kitapay.rinzgroup.web.id' || host.endsWith('.kitapay.rinzgroup.web.id'))) {
+            return true;
+        }
+        if (process.env.NODE_ENV !== 'production' && parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) {
+            return true;
+        }
+        return false;
+    } catch {
+        return false;
+    }
+}
+
 // 1. Admin System Status (Check if claimed)
 router.get('/status', async (req, res) => {
     try {
@@ -63,64 +83,14 @@ router.get('/status', async (req, res) => {
     }
 });
 
-// 1.1 Claim Admin Account
-router.post('/claim', adminAuthLimiter, async (req, res) => {
-    try {
-        const { email, password } = req.body;
-        if (!email || !password) {
-            return res.status(400).json({ error: 'Email and password are required' });
-        }
-        
-        // Verify no admin exists yet
-        const { count, error: countError } = await supabaseAdmin
-            .from('admin_users')
-            .select('*', { count: 'exact', head: true });
-            
-        if (countError) throw countError;
-        if (count !== null && count > 0) {
-            return res.status(403).json({ error: 'Admin account has already been claimed' });
-        }
-        
-        // Claim it (simpan password ter-hash dengan scrypt)
-        const { data, error: insertError } = await supabaseAdmin
-            .from('admin_users')
-            .insert({ email, password_hash: hashAdminPassword(password) })
-            .select('id, email')
-            .single();
-            
-        if (insertError) throw insertError;
-        
-        const admin = { id: data.id, email: data.email, role: 'SUPER_ADMIN' };
-        return res.status(200).json({ success: true, admin, token: signAdminToken(admin) });
-    } catch (err: any) {
-        console.error('Admin claim error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
-    }
+// 1.1 Claim Admin Account (Dinonaktifkan Permanen — Akun Admin Resmi Sudah Terdaftar)
+router.post('/claim', adminAuthLimiter, async (_req, res) => {
+    return res.status(403).json({ error: 'Pendaftaran admin dinonaktifkan. Gunakan akun Google Admin resmi.' });
 });
 
-// 1.2 Admin Login (Rate-Limited, Scrypt-Only)
-router.post('/login', adminAuthLimiter, async (req, res) => {
-    try {
-        const { email, password } = req.body;
-        
-        // Simple plain text check for demo purposes
-        const { data, error } = await supabaseAdmin
-            .from('admin_users')
-            .select('id, email, password_hash')
-            .eq('email', email)
-            .single();
-
-        if (error || !data || !verifyAdminPassword(String(password || ''), data.password_hash)) {
-            return res.status(401).json({ error: 'Invalid credentials' });
-        }
-        
-        // First user to claim or designated superadmin email is SUPER_ADMIN
-        const admin = { id: data.id, email: data.email, role: 'SUPER_ADMIN' };
-        return res.status(200).json({ success: true, admin, token: signAdminToken(admin) });
-    } catch (err: any) {
-        console.error('Admin login error:', err);
-        return res.status(500).json({ error: 'Internal server error' });
-    }
+// 1.2 Admin Login Password (Dinonaktifkan Permanen — Wajib Google OAuth via /google-login)
+router.post('/login', adminAuthLimiter, async (_req, res) => {
+    return res.status(403).json({ error: 'Login password admin dinonaktifkan. Silakan masuk menggunakan Google Admin.' });
 });
 
 // 1.3 Admin Login via Google OAuth (verifies Supabase JWT server-side)
@@ -301,11 +271,15 @@ router.post('/merchants/:id/impersonate', async (req, res) => {
             return res.status(404).json({ error: 'Merchant not found' });
         }
 
+        if (redirectTo !== undefined && !isAllowedImpersonateRedirect(redirectTo)) {
+            return res.status(400).json({ error: 'URL redirect impersonate tidak diizinkan.' });
+        }
+
         // 2. Generate magic link using Supabase Admin
         const { data, error } = await supabaseAdmin.auth.admin.generateLink({
             type: 'magiclink',
             email: merchant.email,
-            options: redirectTo ? { redirectTo } : undefined,
+            options: redirectTo ? { redirectTo: String(redirectTo).trim() } : undefined,
         });
 
         if (error) {
