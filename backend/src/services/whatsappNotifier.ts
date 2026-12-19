@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../supabase';
+import { getInternalSecret } from '../middleware/auth';
 
 export const OFFICIAL_KITAPAY_BOT_PHONE = process.env.OFFICIAL_BOT_PHONE || '6281219363321';
 
@@ -24,7 +25,11 @@ export async function sendWhatsAppNotification(
     if (!toPhone || !message) return;
 
     const botApiBase = (process.env.BOT_API_URL || 'http://localhost:3005/api/bot').replace(/\/$/, '');
-    const internalSecret = process.env.KITAPAY_INTERNAL_SECRET || 'kitapay-bot-internal-secret';
+    const internalSecret = getInternalSecret();
+    if (!internalSecret) {
+        console.warn('[WhatsAppNotifier] KITAPAY_INTERNAL_SECRET belum diset; melewati pengiriman WA.');
+        return;
+    }
 
     try {
         const res = await fetch(`${botApiBase}/session/notify`, {

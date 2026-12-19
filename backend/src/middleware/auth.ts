@@ -244,3 +244,38 @@ export async function requireMerchantOrAdmin(req: AuthenticatedRequest, res: Res
   }
 }
 
+// > Ambil Shared Secret Internal KitaPay <-> Bot (Wajib dari Env, Tanpa Fallback Hardcoded)
+let warnedWeakInternalSecret = false;
+export function getInternalSecret(): string {
+  const secret = (process.env.KITAPAY_INTERNAL_SECRET || '').trim();
+  if (!secret || secret.length < 16) return '';
+  if (secret === 'kitapay-bot-internal-secret' && !warnedWeakInternalSecret) {
+    warnedWeakInternalSecret = true;
+    console.warn('[SECURITY] KITAPAY_INTERNAL_SECRET masih menggunakan nilai default. Segera rotasi dengan secret acak >= 32 karakter!');
+  }
+  return secret;
+}
+
+// > Verifikasi Timing-Safe Header x-internal-secret untuk Komunikasi Server-to-Server
+export function isValidInternalSecret(provided: unknown): boolean {
+  const expected = getInternalSecret();
+  if (!expected || typeof provided !== 'string' || !provided) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// > Middleware Otorisasi Endpoint Internal Antar-Layanan KitaPay
+export function requireInternalSecret(req: Request, res: Response, next: NextFunction): any {
+  const expected = getInternalSecret();
+  if (!expected) {
+    return res.status(503).json({ error: 'Internal secret belum dikonfigurasi di server.' });
+  }
+  const provided = String(req.headers['x-internal-secret'] || '').trim();
+  if (!isValidInternalSecret(provided)) {
+    return res.status(401).json({ error: 'Unauthorized: Internal secret tidak valid.' });
+  }
+  return next();
+}
+

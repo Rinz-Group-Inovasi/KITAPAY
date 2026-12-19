@@ -166,8 +166,8 @@ export default function KitaOrderPage() {
   const toast = useToast();
   const modal = useConfirm();
 
-  // Primary merchant ID
-  const merchantId = user?.id || '1a191778-415b-41e8-a532-b71ba0ce909b';
+  // > Gunakan ID Merchant dari Sesi Login Aktif (Tanpa Fallback UUID Hardcoded)
+  const merchantId = user?.id || '';
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<'katalog' | 'promosi' | 'admins' | 'koneksi' | 'pesanan'>('katalog');
@@ -972,13 +972,14 @@ export default function KitaOrderPage() {
 
   // Initial load
   useEffect(() => {
+    if (!merchantId) return;
     const loadAll = async () => {
       setLoading(true);
       await Promise.allSettled([fetchSessionStatus(), fetchProducts(), fetchOrders(), fetchGroups(), fetchPromoHistory(), fetchPromoPresets(), fetchPromoContacts(), fetchAdmins()]);
       setLoading(false);
     };
     loadAll();
-  }, [fetchSessionStatus, fetchProducts, fetchOrders, fetchGroups, fetchPromoHistory, fetchPromoPresets, fetchPromoContacts, fetchAdmins]);
+  }, [merchantId, fetchSessionStatus, fetchProducts, fetchOrders, fetchGroups, fetchPromoHistory, fetchPromoPresets, fetchPromoContacts, fetchAdmins]);
 
   // Periodic poll if pairing or connecting
   useEffect(() => {

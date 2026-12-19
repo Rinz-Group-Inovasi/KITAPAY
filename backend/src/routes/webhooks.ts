@@ -1,11 +1,40 @@
+import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
 import { getPaymentProvider, DokuProvider } from '../payments';
 import { supabaseAdmin } from '../supabase';
 import { validateSafeWebhookUrl } from '../utils/urlValidator';
 import { sendPaymentLinkWhatsAppReceipt } from '../services/whatsappNotifier';
-import { requireMerchantAuth, AuthenticatedRequest } from '../middleware/auth';
+import { requireMerchantAuth, getInternalSecret, AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
+
+// > Bangun Header Autentikasi Internal Hanya Jika Target Webhook Adalah Server Bot KitaOrder Resmi
+function buildBotForwardHeaders(targetUrl: string, payload: Record<string, unknown>): Record<string, string> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const secret = getInternalSecret();
+    if (!secret) return headers;
+
+    const allowedOrigins = new Set<string>(['https://apikitaorder.rinzgroup.web.id']);
+    for (const rawBase of [process.env.BOT_API_URL, process.env.NEXT_PUBLIC_BOT_API_URL]) {
+        const trimmed = (rawBase || '').trim();
+        if (!trimmed) continue;
+        try {
+            allowedOrigins.add(new URL(trimmed).origin);
+        } catch {}
+    }
+
+    try {
+        const targetOrigin = new URL(targetUrl).origin;
+        if (allowedOrigins.has(targetOrigin)) {
+            headers['x-internal-secret'] = secret;
+            headers['x-kitapay-signature'] = crypto
+                .createHmac('sha256', secret)
+                .update(JSON.stringify(payload))
+                .digest('hex');
+        }
+    } catch {}
+    return headers;
+}
 
 router.post('/kitapay', async (req: Request, res: Response): Promise<any> => {
     try {
@@ -110,7 +139,10 @@ router.post('/kitapay', async (req: Request, res: Response): Promise<any> => {
                         throw new Error(`Blocked unsafe webhook URL: ${safeCheck.reason}`);
                     }
                     const axios = require('axios');
-                    const forwardRes = await axios.post(targetUrl, forwardPayload, { timeout: 10000 });
+                    const forwardRes = await axios.post(targetUrl, forwardPayload, {
+                        timeout: 10000,
+                        headers: buildBotForwardHeaders(targetUrl, forwardPayload)
+                    });
                     responseStatus = forwardRes.status;
                     responseBody = typeof forwardRes.data === 'object' ? JSON.stringify(forwardRes.data) : String(forwardRes.data);
                 } catch (err: any) {
@@ -276,7 +308,10 @@ router.post('/doku', async (req: Request, res: Response): Promise<any> => {
                         throw new Error(`Blocked unsafe webhook URL: ${safeCheck.reason}`);
                     }
                     const axios = require('axios');
-                    const forwardRes = await axios.post(targetUrl, forwardPayload, { timeout: 10000 });
+                    const forwardRes = await axios.post(targetUrl, forwardPayload, {
+                        timeout: 10000,
+                        headers: buildBotForwardHeaders(targetUrl, forwardPayload)
+                    });
                     responseStatus = forwardRes.status;
                     responseBody = typeof forwardRes.data === 'object' ? JSON.stringify(forwardRes.data) : String(forwardRes.data);
                 } catch (err: any) {
@@ -385,7 +420,10 @@ router.post('/resend/:transactionId', requireMerchantAuth, async (req: Authentic
         
         try {
             const axios = require('axios');
-            const forwardRes = await axios.post(targetUrl, forwardPayload, { timeout: 5000 });
+            const forwardRes = await axios.post(targetUrl, forwardPayload, {
+                timeout: 5000,
+                headers: buildBotForwardHeaders(targetUrl, forwardPayload)
+            });
             responseStatus = forwardRes.status;
             responseBody = typeof forwardRes.data === 'object' ? JSON.stringify(forwardRes.data) : String(forwardRes.data);
         } catch (err: any) {

@@ -21,7 +21,7 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-// > Pasang Interceptor Fetch Otomatis untuk Semua Request ke API_BASE_URL (Non-Publik)
+// > Pasang Interceptor Fetch Otomatis untuk Semua Request ke API_BASE_URL (Non-Publik) & BOT_API_BASE_URL
 let authFetchInstalled = false;
 export function installApiAuthFetch() {
   if (typeof window === 'undefined' || authFetchInstalled) return;
@@ -29,13 +29,15 @@ export function installApiAuthFetch() {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    if (url.startsWith(API_BASE_URL) && !url.startsWith(`${API_BASE_URL}/public/`)) {
+    const isCoreApi = url.startsWith(API_BASE_URL) && !url.startsWith(`${API_BASE_URL}/public/`);
+    const isBotApi = url.startsWith(BOT_API_BASE_URL);
+    if (isCoreApi || isBotApi) {
       const authHeaders = await getAuthHeaders();
       const merged = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
       if (authHeaders['Authorization'] && !merged.has('Authorization')) {
         merged.set('Authorization', authHeaders['Authorization']);
       }
-      if (authHeaders['x-admin-token'] && !merged.has('x-admin-token')) {
+      if (isCoreApi && authHeaders['x-admin-token'] && !merged.has('x-admin-token')) {
         merged.set('x-admin-token', authHeaders['x-admin-token']);
       }
       return nativeFetch(input, { ...init, headers: merged });

@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
-import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin } from '../middleware/auth';
+import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin, requireInternalSecret } from '../middleware/auth';
 import { decryptKycPayload, decryptRequestPayload } from '../utils/kycCrypto';
 import { logSecurityEvent } from '../utils/securityAudit';
 
@@ -148,6 +148,50 @@ router.post('/google-login', adminAuthLimiter, async (req, res) => {
     } catch (err: any) {
         console.error('Admin Google login error:', err);
         return res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// > Skema Validasi Ingest Log Keamanan dari Layanan Internal (Bot KitaOrder)
+const internalSecurityLogSchema = z.object({
+    severity: z.enum(['INFO', 'WARN', 'HIGH', 'CRITICAL']),
+    category: z.string().trim().min(1).max(64),
+    event: z.string().trim().min(1).max(120),
+    actorType: z.enum(['ANONYMOUS', 'MERCHANT', 'ADMIN', 'API_KEY', 'WEBHOOK']).optional().default('ANONYMOUS'),
+    actorId: z.string().trim().max(160).nullable().optional(),
+    ipAddress: z.string().trim().max(80).nullable().optional(),
+    userAgent: z.string().trim().max(250).nullable().optional(),
+    method: z.string().trim().max(16).nullable().optional(),
+    path: z.string().trim().max(300).nullable().optional(),
+    statusCode: z.number().int().min(100).max(599).nullable().optional(),
+    details: z.record(z.string(), z.unknown()).optional().default({})
+});
+
+// > Endpoint Internal Ingest Log Audit Keamanan dari Server Bot KitaOrder
+router.post('/security-logs/ingest', requireInternalSecret, async (req, res) => {
+    try {
+        const parsed = internalSecurityLogSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+            return res.status(400).json({ error: 'Payload log keamanan tidak valid' });
+        }
+        const d = parsed.data;
+        const { error } = await supabaseAdmin.from('security_audit_logs').insert({
+            severity: d.severity,
+            category: d.category,
+            event: d.event,
+            actor_type: d.actorType,
+            actor_id: d.actorId ?? null,
+            ip_address: d.ipAddress ?? null,
+            user_agent: d.userAgent ?? null,
+            method: d.method ?? null,
+            path: d.path ?? null,
+            status_code: d.statusCode ?? null,
+            details: d.details || {}
+        });
+        if (error && error.code !== '42P01') throw error;
+        return res.status(201).json({ success: true });
+    } catch (err: any) {
+        console.error('Ingest security log error:', err?.message || err);
+        return res.status(500).json({ error: 'Gagal menyimpan log keamanan' });
     }
 });
 

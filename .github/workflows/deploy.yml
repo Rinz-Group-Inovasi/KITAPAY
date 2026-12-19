@@ -18,6 +18,20 @@ jobs:
           script: |
             cd /var/www/kitapay/Kitapay-Backend/backend
             git pull origin main
+            BACKEND_ENV="/var/www/kitapay/Kitapay-Backend/backend/.env"
+            BOT_ENV="/var/www/kitaorder/.env"
+            CURRENT_SECRET="$(grep -E '^KITAPAY_INTERNAL_SECRET=' "$BACKEND_ENV" 2>/dev/null | tail -n1 | cut -d'=' -f2- | tr -d '\r\n ')"
+            if [ -z "$CURRENT_SECRET" ] || [ "$CURRENT_SECRET" = "kitapay-bot-internal-secret" ] || [ ${#CURRENT_SECRET} -lt 32 ]; then
+              CURRENT_SECRET="$(openssl rand -hex 32)"
+            fi
+            for ENV_FILE in "$BACKEND_ENV" "$BOT_ENV"; do
+              if [ -f "$ENV_FILE" ]; then
+                grep -v -E '^KITAPAY_INTERNAL_SECRET=' "$ENV_FILE" > "${ENV_FILE}.tmp" || true
+                printf '\nKITAPAY_INTERNAL_SECRET=%s\n' "$CURRENT_SECRET" >> "${ENV_FILE}.tmp"
+                mv "${ENV_FILE}.tmp" "$ENV_FILE"
+                chmod 600 "$ENV_FILE" || true
+              fi
+            done
             npm install
             npm run build
             pm2 delete kitapay-backend || true

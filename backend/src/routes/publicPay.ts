@@ -386,7 +386,7 @@ router.get('/pay/:slug/delivery', async (req: Request, res: Response): Promise<a
 
         const { data: tx } = await supabaseAdmin
             .from('transactions')
-            .select('status, merchant_id')
+            .select('status, merchant_id, metadata')
             .eq('id', txId)
             .maybeSingle();
 
@@ -394,10 +394,24 @@ router.get('/pay/:slug/delivery', async (req: Request, res: Response): Promise<a
             return res.status(404).json({ error: 'Transaksi tidak ditemukan' });
         }
 
+        // > Pastikan Transaksi Benar-Benar Membeli Produk Slug Ini (Cegah IDOR Tukar txId Produk Murah)
+        const metaItems: Array<{ slug?: string }> = Array.isArray(tx.metadata?.items) ? tx.metadata.items : [];
+        const metaDeliveries: Array<{ slug?: string; digitalContent?: string }> = Array.isArray(tx.metadata?.deliveries)
+            ? tx.metadata.deliveries
+            : [];
+        const purchasedThisSlug =
+            tx.metadata?.source === 'payment_link' &&
+            (metaItems.some((item) => item.slug === slug) || metaDeliveries.some((d) => d.slug === slug));
+
+        if (!purchasedThisSlug) {
+            return res.status(403).json({ error: 'Transaksi ini tidak mencakup produk tersebut.' });
+        }
+
         const isPaid = tx.status === 'PAID' || tx.status === 'COMPLETED';
+        const allocatedDelivery = metaDeliveries.find((d) => d.slug === slug);
         return res.json({
             paid: isPaid,
-            digitalContent: isPaid ? (link.digital_content || null) : null
+            digitalContent: isPaid ? (allocatedDelivery?.digitalContent || link.digital_content || null) : null
         });
     } catch (err) {
         return res.status(500).json({ error: 'Internal Server Error' });
@@ -626,7 +640,11 @@ router.get('/store/:storeSlug/delivery', async (req: Request, res: Response): Pr
             return res.json({ paid: true, deliveries: tx.metadata.deliveries });
         }
 
-        // Prefer authoritative items from transaction metadata; fallback to ?slugs= query param
+        // > Hanya Izinkan Pengambilan Konten Digital dari Item Otoritatif di Metadata Transaksi Payment Link
+        if (tx.metadata?.source !== 'payment_link') {
+            return res.json({ paid: true, deliveries: [] });
+        }
+
         const metaItems: Array<{ slug?: string; qty?: number }> = Array.isArray(tx.metadata?.items)
             ? tx.metadata.items
             : [];
@@ -635,9 +653,7 @@ router.get('/store/:storeSlug/delivery', async (req: Request, res: Response): Pr
             if (mi.slug) qtyMap.set(mi.slug, Number(mi.qty || 1));
         }
 
-        const slugs = metaItems.length > 0
-            ? Array.from(qtyMap.keys())
-            : slugsParam.split(',').map((s) => s.trim()).filter(Boolean);
+        const slugs = Array.from(qtyMap.keys());
 
         if (slugs.length === 0) {
             return res.json({ paid: true, deliveries: [] });

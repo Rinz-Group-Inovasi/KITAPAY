@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { Ratelimit } from '@upstash/ratelimit';
 import { redis, qstashClient } from '../upstash';
-import { requireMerchantOrApiKey, AuthenticatedRequest } from '../middleware/auth';
+import { requireMerchantOrApiKey, requireInternalSecret, AuthenticatedRequest } from '../middleware/auth';
 import { validateNonKycTransactionLimit } from '../utils/kycLimits';
 
 const router = Router();
@@ -128,6 +128,40 @@ router.get('/fee-estimate', requireMerchantOrApiKey, async (req: AuthenticatedRe
             currency: 'IDR'
         });
     } catch (error: any) {
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// > Cek Status Transaksi Otoritatif untuk Verifikasi Webhook Internal Bot KitaOrder
+router.get('/internal/status/:reference', requireInternalSecret, async (req: Request, res: Response): Promise<any> => {
+    try {
+        const reference = String(req.params.reference || '').trim();
+        if (!reference || reference.length > 120) {
+            return res.status(400).json({ error: 'Referensi transaksi tidak valid' });
+        }
+
+        const isUuid = z.string().uuid().safeParse(reference).success;
+        let query = supabaseAdmin
+            .from('transactions')
+            .select('id, external_id, merchant_id, status, amount, is_sandbox');
+        query = isUuid ? query.eq('id', reference) : query.eq('external_id', reference);
+
+        const { data: tx, error } = await query.maybeSingle();
+        if (error) throw error;
+        if (!tx) {
+            return res.status(404).json({ found: false });
+        }
+
+        return res.status(200).json({
+            found: true,
+            id: tx.id,
+            externalId: tx.external_id,
+            merchantId: tx.merchant_id,
+            status: tx.status,
+            amount: tx.amount,
+            isSandbox: Boolean(tx.is_sandbox)
+        });
+    } catch {
         return res.status(500).json({ error: 'Internal Server Error' });
     }
 });

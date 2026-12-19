@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { supabaseAdmin } from '../supabase';
 import { validateSafeWebhookUrl } from '../utils/urlValidator';
-import { requireMerchantAuth } from '../middleware/auth';
+import { requireMerchantAuth, AuthenticatedRequest } from '../middleware/auth';
 import { NON_KYC_LIMITS, getMerchantMonthlyUsage } from '../utils/kycLimits';
 import { settleMerchantTransactions } from '../utils/settlement';
 import { logSecurityEvent } from '../utils/securityAudit';
@@ -11,6 +11,14 @@ const router = Router();
 
 // > Wajib Autentikasi Merchant & Scoping merchantId untuk Seluruh Route /api/merchant
 router.use(requireMerchantAuth);
+
+// > Verifikasi Sesi JWT Merchant untuk Layanan Internal (KitaOrder Bot)
+router.get('/verify-session', (req: AuthenticatedRequest, res: Response) => {
+    return res.status(200).json({
+        valid: true,
+        merchantId: req.authMerchantId
+    });
+});
 
 router.get('/dashboard/:merchantId', async (req, res) => {
     try {
