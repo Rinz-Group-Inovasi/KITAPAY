@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
 import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
 import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin } from '../middleware/auth';
@@ -787,34 +788,96 @@ router.get('/finance', async (req, res) => {
     }
 });
 
-// > Ambil Daftar Log Audit Keamanan untuk Panel Admin (Terbaru di Atas)
-router.get('/security-logs', async (req, res) => {
-    try {
-        const severity = typeof req.query.severity === 'string' ? req.query.severity.toUpperCase() : '';
-        const category = typeof req.query.category === 'string' ? req.query.category.toUpperCase() : '';
-        const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
+// > Skema Validasi Query Filter Log Audit Keamanan
+const securityLogsQuerySchema = z.object({
+    severity: z.enum(['INFO', 'WARN', 'HIGH', 'CRITICAL']).optional(),
+    category: z.string().trim().min(1).max(100).optional(),
+    limit: z.coerce.number().int().positive().optional(),
+});
 
-        let query = supabaseAdmin
-            .from('security_audit_logs')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(limit);
+// > Ambil Seluruh Log Audit Keamanan Secara Bertahap (Menghindari Batas Default 1000 Baris PostgREST)
+export async function fetchAllSecurityLogs(
+    fetchPage: (from: number, to: number, includeCount: boolean) => Promise<{ data: any[] | null; count?: number | null; error: any }>,
+    limit?: number,
+    batchSize = 1000
+): Promise<{ logs: any[]; tableMissing: boolean }> {
+    const allLogs: any[] = [];
+    const seenIds = new Set<string>();
+    let offset = 0;
+    let totalCount: number | null = null;
 
-        if (severity && ['INFO', 'WARN', 'HIGH', 'CRITICAL'].includes(severity)) {
-            query = query.eq('severity', severity);
-        }
-        if (category && category !== 'ALL') {
-            query = query.eq('category', category);
-        }
+    // shortcut: loads all matching rows into memory per request; switch to cursor pagination if security_audit_logs grows to tens of thousands of rows
+    while (true) {
+        const remaining = limit !== undefined ? limit - allLogs.length : batchSize;
+        if (remaining <= 0) break;
+        const pageSize = Math.min(batchSize, remaining);
 
-        const { data, error } = await query;
+        const { data, count, error } = await fetchPage(offset, offset + pageSize - 1, offset === 0);
         if (error) {
             if (error.code === '42P01') {
-                return res.status(200).json({ logs: [], tableMissing: true });
+                return { logs: [], tableMissing: true };
             }
             throw error;
         }
-        return res.status(200).json({ logs: data || [], tableMissing: false });
+
+        if (offset === 0 && typeof count === 'number') {
+            totalCount = count;
+        }
+
+        const batch = data || [];
+        if (batch.length === 0) break;
+
+        for (const row of batch) {
+            if (row?.id && seenIds.has(row.id)) continue;
+            if (row?.id) seenIds.add(row.id);
+            allLogs.push(row);
+        }
+
+        offset += batch.length;
+        if (totalCount !== null && offset >= totalCount) break;
+        if (totalCount === null && batch.length < pageSize) break;
+    }
+
+    return { logs: allLogs, tableMissing: false };
+}
+
+// > Ambil Daftar Log Audit Keamanan untuk Panel Admin (Terbaru di Atas, Muat Semua Data)
+router.get('/security-logs', async (req, res) => {
+    try {
+        const rawSeverity = typeof req.query.severity === 'string' ? req.query.severity.trim().toUpperCase() : '';
+        const rawCategory = typeof req.query.category === 'string' ? req.query.category.trim().toUpperCase() : '';
+        const rawLimit = req.query.limit !== undefined && req.query.limit !== '' ? req.query.limit : undefined;
+
+        const parsed = securityLogsQuerySchema.safeParse({
+            severity: rawSeverity && rawSeverity !== 'ALL' ? rawSeverity : undefined,
+            category: rawCategory && rawCategory !== 'ALL' ? rawCategory : undefined,
+            limit: rawLimit,
+        });
+
+        if (!parsed.success) {
+            return res.status(400).json({ error: 'Parameter filter log keamanan tidak valid' });
+        }
+
+        const { severity, category, limit } = parsed.data;
+        const result = await fetchAllSecurityLogs(async (from, to, includeCount) => {
+            let query = supabaseAdmin
+                .from('security_audit_logs')
+                .select('*', includeCount ? { count: 'exact' } : undefined)
+                .order('created_at', { ascending: false })
+                .order('id', { ascending: false })
+                .range(from, to);
+
+            if (severity) {
+                query = query.eq('severity', severity);
+            }
+            if (category) {
+                query = query.eq('category', category);
+            }
+
+            return await query;
+        }, limit);
+
+        return res.status(200).json(result);
     } catch (err: any) {
         console.error('Fetch security logs error:', err);
         return res.status(500).json({ error: 'Gagal memuat log keamanan' });
