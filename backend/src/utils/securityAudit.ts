@@ -56,7 +56,7 @@ function sanitizeDetails(details?: Record<string, unknown>): Record<string, unkn
 const waAlertCooldown = new Map<string, number>();
 const WA_COOLDOWN_MS = 5 * 60 * 1000;
 
-async function notifyCriticalAlert(row: {
+export async function notifyCriticalAlert(row: {
   severity: SecuritySeverity;
   category: string;
   event: string;

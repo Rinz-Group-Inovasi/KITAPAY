@@ -5,7 +5,8 @@ import { supabaseAdmin } from '../supabase';
 import { generateKitaPayEmail } from '../utils/emailTemplate';
 import { hashAdminPassword, verifyAdminPassword, signAdminToken, requireAdmin, requireInternalSecret } from '../middleware/auth';
 import { decryptKycPayload, decryptRequestPayload } from '../utils/kycCrypto';
-import { logSecurityEvent } from '../utils/securityAudit';
+import { logSecurityEvent, notifyCriticalAlert } from '../utils/securityAudit';
+import { evaluateDefenseSignal, listActiveBans, unbanIp } from '../utils/activeDefense';
 
 const router = Router();
 
@@ -188,6 +189,29 @@ router.post('/security-logs/ingest', requireInternalSecret, async (req, res) => 
             details: d.details || {}
         });
         if (error && error.code !== '42P01') throw error;
+
+        // > Sinkron Active Defense & Kirim Alert WhatsApp untuk Event CRITICAL dari Bot KitaOrder
+        if (d.ipAddress) {
+            evaluateDefenseSignal({
+                ip: d.ipAddress,
+                path: d.path || '/api/bot/',
+                statusCode: d.statusCode || 401,
+                event: d.event,
+                source: 'kitaorder-bot'
+            });
+        }
+        if (d.severity === 'CRITICAL') {
+            void notifyCriticalAlert({
+                severity: d.severity,
+                category: d.category,
+                event: d.event,
+                actor_type: d.actorType,
+                actor_id: d.actorId ?? null,
+                ip_address: d.ipAddress || 'unknown',
+                method: d.method ?? null,
+                path: d.path ?? null
+            });
+        }
         return res.status(201).json({ success: true });
     } catch (err: any) {
         console.error('Ingest security log error:', err?.message || err);
@@ -926,6 +950,19 @@ router.get('/security-logs', async (req, res) => {
         console.error('Fetch security logs error:', err);
         return res.status(500).json({ error: 'Gagal memuat log keamanan' });
     }
+});
+
+// > Daftar IP yang Sedang Diblokir Sementara oleh Active Defense (Panel Admin)
+router.get('/security-defense/bans', (_req, res) => {
+    return res.status(200).json({ bans: listActiveBans() });
+});
+
+// > Cabut Blokir IP Secara Manual oleh Admin
+router.delete('/security-defense/bans/:ip', async (req, res) => {
+    const ip = decodeURIComponent(String(req.params.ip || '')).trim();
+    if (!ip) return res.status(400).json({ error: 'IP wajib diisi' });
+    const removed = await unbanIp(ip);
+    return res.status(200).json({ success: true, removed, ip });
 });
 
 export default router;

@@ -18,6 +18,7 @@ import publicPayRoutes from './routes/publicPay';
 import { runAES256SelfTest } from './utils/aes256';
 import { runGlobalLiveSettlement } from './utils/settlement';
 import { securityRequestMiddleware } from './utils/securityAudit';
+import { activeDefenseMiddleware } from './utils/activeDefense';
 
 dotenv.config();
 
@@ -51,6 +52,9 @@ app.use(express.json({
         req.rawBody = buf.toString('utf8');
     }
 }));
+
+// > Middleware Active Defense (Honeypot, Auto-Ban Berjenjang, Safe Tarpit — Aman untuk User Real)
+app.use(activeDefenseMiddleware);
 
 // > Middleware Audit Keamanan Otomatis (Catat 401/403/429 & Anomali Endpoint API)
 app.use(securityRequestMiddleware);

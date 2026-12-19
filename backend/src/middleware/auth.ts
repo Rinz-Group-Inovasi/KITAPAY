@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import { supabaseAdmin } from '../supabase';
-import { logSecurityEvent, trackSessionFingerprint } from '../utils/securityAudit';
+import { getClientIp, logSecurityEvent, trackSessionFingerprint } from '../utils/securityAudit';
+import { evaluateDefenseSignal, markTrustedAdminIp } from '../utils/activeDefense';
 
 export interface AuthenticatedRequest extends Request {
   authMerchantId?: string;
@@ -74,6 +75,7 @@ export async function requireAdmin(req: AuthenticatedRequest, res: Response, nex
       const verified = verifyAdminToken(adminToken);
       if (verified) {
         req.authAdmin = verified;
+        markTrustedAdminIp(getClientIp(req));
         trackSessionFingerprint(req, 'ADMIN', verified.email);
         return next();
       }
@@ -92,6 +94,7 @@ export async function requireAdmin(req: AuthenticatedRequest, res: Response, nex
           .maybeSingle();
         if (adminRow) {
           req.authAdmin = { id: adminRow.id, email: adminRow.email, role: 'SUPER_ADMIN' };
+          markTrustedAdminIp(getClientIp(req));
           trackSessionFingerprint(req, 'ADMIN', adminRow.email);
           return next();
         }
@@ -133,6 +136,13 @@ export async function requireMerchantAuth(req: AuthenticatedRequest, res: Respon
         actorId: userId,
         statusCode: 403,
         details: { targetMerchantId: requestedMerchantId }
+      });
+      evaluateDefenseSignal({
+        ip: getClientIp(req),
+        path: req.originalUrl,
+        statusCode: 403,
+        event: 'IDOR_ATTEMPT',
+        source: 'kitapay-core'
       });
       return res.status(403).json({ error: 'Forbidden: Akses ditolak untuk merchant lain.' });
     }
@@ -203,6 +213,13 @@ export async function requireMerchantOrApiKey(req: AuthenticatedRequest, res: Re
         statusCode: 403,
         details: { targetMerchantId: bodyMerchantId }
       });
+      evaluateDefenseSignal({
+        ip: getClientIp(req),
+        path: req.originalUrl,
+        statusCode: 403,
+        event: 'IDOR_ATTEMPT',
+        source: 'kitapay-core'
+      });
       return res.status(403).json({ error: 'Forbidden: Tidak dapat bertindak atas nama merchant lain.' });
     }
 
@@ -222,6 +239,7 @@ export async function requireMerchantOrAdmin(req: AuthenticatedRequest, res: Res
       const verified = verifyAdminToken(adminToken);
       if (verified) {
         req.authAdmin = verified;
+        markTrustedAdminIp(getClientIp(req));
         trackSessionFingerprint(req, 'ADMIN', verified.email);
         return next();
       }
