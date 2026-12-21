@@ -15,6 +15,7 @@ import tierRoutes from './routes/tier';
 import supportRoutes from './routes/support';
 import paymentLinkRoutes from './routes/paymentLinks';
 import publicPayRoutes from './routes/publicPay';
+import rinzFinanceRoutes from './routes/rinzFinance';
 import { runAES256SelfTest } from './utils/aes256';
 import { runGlobalLiveSettlement } from './utils/settlement';
 import { securityRequestMiddleware } from './utils/securityAudit';
@@ -97,6 +98,7 @@ app.use('/api/tier', tierRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/payment-links', paymentLinkRoutes);
 app.use('/api/public', publicPayRoutes);
+app.use('/api/rinz-finance', rinzFinanceRoutes);
 
 // Centralized Error Handling Middleware
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
