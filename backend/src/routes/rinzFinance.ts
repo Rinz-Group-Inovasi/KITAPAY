@@ -50,6 +50,7 @@ router.get('/summary', async (req, res) => {
     const nowWib = new Date(Date.now() + 7 * 3600 * 1000);
     const todayStr = nowWib.toISOString().slice(0, 10);
     const thisMonthStr = todayStr.slice(0, 7);
+    const thisYearStr = todayStr.slice(0, 4);
 
     const emptyBucket = () => ({
       tx_count: 0,
@@ -60,6 +61,7 @@ router.get('/summary', async (req, res) => {
 
     const buckets = {
       all_time: emptyBucket(),
+      this_year: emptyBucket(),
       this_month: emptyBucket(),
       today: emptyBucket(),
     };
@@ -75,6 +77,7 @@ router.get('/summary', async (req, res) => {
       if (bannedIds.has(t.merchant_id)) continue;
       const wibDay = toWibDate(t.created_at);
       const wibMonth = wibDay.slice(0, 7);
+      const wibYear = wibDay.slice(0, 4);
       const gross = Number(t.amount || 0);
       const net = Number(t.net_amount || 0);
       const ded = Number(t.total_deduction || Math.max(0, gross - net));
@@ -87,6 +90,7 @@ router.get('/summary', async (req, res) => {
       const kpProfit = Math.max(0, ded - dokuFee);
 
       addTx(buckets.all_time, gross, kpProfit);
+      if (wibYear === thisYearStr) addTx(buckets.this_year, gross, kpProfit);
       if (wibMonth === thisMonthStr) addTx(buckets.this_month, gross, kpProfit);
       if (wibDay === todayStr) addTx(buckets.today, gross, kpProfit);
     }
@@ -97,9 +101,14 @@ router.get('/summary', async (req, res) => {
       if (fee <= 0) continue;
       const wibDay = toWibDate(w.created_at);
       const wibMonth = wibDay.slice(0, 7);
+      const wibYear = wibDay.slice(0, 4);
 
       buckets.all_time.net_profit_idr += fee;
       buckets.all_time.rinz_share_idr += fee;
+      if (wibYear === thisYearStr) {
+        buckets.this_year.net_profit_idr += fee;
+        buckets.this_year.rinz_share_idr += fee;
+      }
       if (wibMonth === thisMonthStr) {
         buckets.this_month.net_profit_idr += fee;
         buckets.this_month.rinz_share_idr += fee;
